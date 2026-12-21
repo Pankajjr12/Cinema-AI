@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+allowBuilds:
+  "@parcel/watcher": false
+  "@scarf/scarf": false
+  argon2: false
+  esbuild: false

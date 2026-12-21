@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1797499993679,
+      "tag": "0000_clumsy_bedlam",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1797857434796,
+      "tag": "0001_jittery_wraith",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1797857622905,
+      "tag": "0002_flowery_mimic",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+CREATE INDEX `movie_views_viewed_at_movie_id_idx` ON `movie_views` (`viewed_at`,`movie_id`);--> statement-breakpoint
+CREATE INDEX `watch_history_user_updated_at_idx` ON `watch_history` (`user_id`,`updated_at`);
