@@ -1,4 +1,4 @@
-﻿import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { favorites, movies } from '../database/schema.js';
 import { and, count, desc, eq } from 'drizzle-orm';
@@ -46,7 +46,7 @@ export class FavoritesService {
                 movieId,
             })
         } catch (error: any) {
-            if (error?.code === "ER_DUP_ENTRY") {
+            if (error?.code === "23505") {
                 throw new ConflictException(
                     "Movie is already in your favorites",
                 );

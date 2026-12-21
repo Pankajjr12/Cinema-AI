@@ -1,18 +1,45 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { MoviesController } from './movies.controller.js';
+import { Test, TestingModule } from "@nestjs/testing";
+import { MoviesController } from "./movies.controller.js";
+import { MoviesService } from "./movies.service.js";
+import { AdminActivityLogsService } from "../admin-activity-logs/admin-activity-logs.service.js";
 
-describe('MoviesController', () => {
+describe("MoviesController", () => {
   let controller: MoviesController;
 
+  const mockMoviesService = {
+    create: vi.fn(),
+    remove: vi.fn(),
+    update: vi.fn(),
+    findAll: vi.fn(),
+    findOne: vi.fn(),
+    getRelatedMovies: vi.fn(),
+    getTopRated: vi.fn(),
+    getTrending: vi.fn(),
+    recordView: vi.fn(),
+  };
+
+  const mockActivityLogsService = {
+    createLog: vi.fn(),
+  };
+
   beforeEach(async () => {
+    vi.clearAllMocks();
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [MoviesController],
+      providers: [
+        { provide: MoviesService, useValue: mockMoviesService },
+        {
+          provide: AdminActivityLogsService,
+          useValue: mockActivityLogsService,
+        },
+      ],
     }).compile();
 
-    controller = module.get<MoviesController>(MoviesController);
+    controller = module.get(MoviesController);
   });
 
-  it('should be defined', () => {
+  it("should be defined", () => {
     expect(controller).toBeDefined();
   });
 });

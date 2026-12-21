@@ -43,7 +43,7 @@ export class WatchlistService {
                 movieId,
             });
         } catch (error: any) {
-            if (error?.code === "ER_DUP_ENTRY") {
+            if (error?.code === "23505") {
                 throw new ConflictException(
                     "Movie already exists in your watchlist.",
                 );

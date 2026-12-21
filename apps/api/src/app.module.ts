@@ -1,5 +1,4 @@
-
-import { Module } from "@nestjs/common";
+﻿import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
@@ -26,17 +25,27 @@ function validateEnvironment(config: Record<string, any>) {
   ];
 
   for (const variable of requiredVariables) {
-    if (!config[variable] || String(config[variable]).trim() === "") {
+    if (
+      typeof config[variable] !== "string" ||
+      config[variable].trim() === ""
+    ) {
       throw new Error(`Missing required environment variable: ${variable}`);
     }
   }
 
-  if (String(config.AUTH_ACCESS_TOKEN_SECRET).length < 32) {
+  const accessSecret = config.AUTH_ACCESS_TOKEN_SECRET;
+  const refreshSecret = config.AUTH_REFRESH_TOKEN_SECRET;
+
+  if (accessSecret.length < 32) {
     throw new Error("AUTH_ACCESS_TOKEN_SECRET must be at least 32 characters");
   }
 
-  if (String(config.AUTH_REFRESH_TOKEN_SECRET).length < 32) {
+  if (refreshSecret.length < 32) {
     throw new Error("AUTH_REFRESH_TOKEN_SECRET must be at least 32 characters");
+  }
+
+  if (accessSecret === refreshSecret) {
+    throw new Error("Access and refresh token secrets must be different");
   }
 
   const nodeEnv = config.NODE_ENV || "development";
@@ -51,10 +60,53 @@ function validateEnvironment(config: Record<string, any>) {
     throw new Error("PORT must be a valid port number");
   }
 
+  const databaseSsl = String(config.DATABASE_SSL || "false").toLowerCase();
+
+  if (!["true", "false"].includes(databaseSsl)) {
+    throw new Error("DATABASE_SSL must be true or false");
+  }
+
+  if (nodeEnv === "production" && databaseSsl !== "true") {
+    throw new Error("DATABASE_SSL must be true in production");
+  }
+
+  if (nodeEnv === "production") {
+    const corsOrigins = String(config.CORS_ORIGINS || "")
+      .split(",")
+      .map((origin: string) => origin.trim())
+      .filter(Boolean);
+
+    if (corsOrigins.length === 0) {
+      throw new Error("CORS_ORIGINS must be configured in production");
+    }
+
+    const requiredProductionVariables = [
+      "MAIL_HOST",
+      "MAIL_USER",
+      "MAIL_PASSWORD",
+      "MAIL_FROM",
+      "CLOUDINARY_CLOUD_NAME",
+      "CLOUDINARY_API_KEY",
+      "CLOUDINARY_API_SECRET",
+    ];
+
+    for (const variable of requiredProductionVariables) {
+      if (
+        typeof config[variable] !== "string" ||
+        config[variable].trim() === ""
+      ) {
+        throw new Error(
+          `Missing required production environment variable: ${variable}`,
+        );
+      }
+    }
+  }
+
   return {
     ...config,
     NODE_ENV: nodeEnv,
     PORT: port,
+    DATABASE_SSL: databaseSsl,
   };
 }
 
@@ -94,4 +146,4 @@ function validateEnvironment(config: Record<string, any>) {
     },
   ],
 })
-export class AppModule { }
+export class AppModule {}
