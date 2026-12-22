@@ -3,11 +3,11 @@ import "dotenv/config";
 import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({
-  dialect: "mysql",
+  dialect: "postgresql",
   schema: "./src/database/schema.ts",
-  out: "./drizzle",
+  out: "./drizzle-pg",
   dbCredentials: {
-    url: process.env.DATABASE_URL!,
+    url: process.env.DIRECT_URL!,
   },
   strict: true,
   verbose: true,

@@ -1,4 +1,4 @@
-﻿
+
 import {
   Injectable,
   NotFoundException,
@@ -45,7 +45,7 @@ export class MoviesService {
       genre: dto.genre ?? null,
       posterUrl: dto.posterUrl ?? null,
       trailerUrl: dto.trailerUrl ?? null,
-      rating: dto.rating?.toFixed(1) ?? null,
+      rating: dto.rating ?? null,
     });
 
     return {
@@ -100,14 +100,14 @@ export class MoviesService {
     // Filter by minimum rating
     if (query.minRating !== undefined) {
       conditions.push(
-        gte(movies.rating, query.minRating.toFixed(1)),
+        gte(movies.rating, query.minRating),
       );
     }
 
     // Filter by maximum rating
     if (query.maxRating !== undefined) {
       conditions.push(
-        lte(movies.rating, query.maxRating.toFixed(1)),
+        lte(movies.rating, query.maxRating),
       );
     }
 
@@ -230,7 +230,7 @@ export class MoviesService {
           trailerUrl: dto.trailerUrl,
         }),
         ...(dto.rating !== undefined && {
-          rating: dto.rating.toFixed(1),
+          rating: dto.rating,
         }),
         updatedAt: new Date(),
       })
@@ -258,7 +258,7 @@ async remove(id: string) {
     throw new NotFoundException("Movie not found");
   }
 
-  // Delete movie from MySQL first
+  // Delete movie from PostgreSQL first
   await this.database.db
     .delete(movies)
     .where(eq(movies.id, id));

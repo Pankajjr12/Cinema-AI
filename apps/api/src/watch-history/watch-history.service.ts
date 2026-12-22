@@ -1,4 +1,4 @@
-﻿
+
 import {
     BadRequestException,
     Injectable,
@@ -101,8 +101,8 @@ import {
       } catch (error: any) {
         // Handle duplicate record caused by concurrent requests
         if (
-          error?.code === "ER_DUP_ENTRY" ||
-          error?.cause?.code === "ER_DUP_ENTRY"
+          error?.code === "23505" ||
+          error?.cause?.code === "23505"
         ) {
           const [existingRecord] = await this.database.db
             .select({ id: watchHistory.id })

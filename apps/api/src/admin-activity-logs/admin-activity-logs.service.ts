@@ -7,8 +7,6 @@ import {
 
 import { randomUUID } from "crypto";
 
-import { DatabaseService } from "../database/database.service.js";
-
 import {
   and,
   count,
@@ -21,6 +19,8 @@ import {
   type SQL,
 } from "drizzle-orm";
 
+import { DatabaseService } from "../database/database.service.js";
+
 import {
   adminActivityLogs,
   users,
@@ -28,7 +28,7 @@ import {
 
 @Injectable()
 export class AdminActivityLogsService {
-  constructor(private readonly database: DatabaseService) { }
+  constructor(private readonly database: DatabaseService) {}
 
   // Create activity log
   async createLog(
@@ -283,14 +283,16 @@ export class AdminActivityLogsService {
   }
 
   async getActivityStatsByDate() {
+    const activityDate = sql<string>`DATE(${adminActivityLogs.createdAt})`;
+
     const activities = await this.database.db
       .select({
-        date: sql<string>`DATE(${adminActivityLogs.createdAt})`,
+        date: activityDate,
         totalActivities: count(),
       })
       .from(adminActivityLogs)
-      .groupBy(sql`DATE(${adminActivityLogs.createdAt})`)
-      .orderBy(sql`DATE(${adminActivityLogs.createdAt})`);
+      .groupBy(activityDate)
+      .orderBy(activityDate);
 
     return {
       success: true,

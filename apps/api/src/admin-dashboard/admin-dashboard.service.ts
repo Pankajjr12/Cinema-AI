@@ -202,22 +202,22 @@ export class AdminDashboardService {
     // ==========================================
 
     async getMonthlyUserRegistrations() {
+        const monthExpression = sql<string>`
+          TO_CHAR(${users.createdAt}, 'YYYY-MM')
+        `;
+
         const result = await this.database.db
             .select({
-                month: sql<string>`DATE_FORMAT(${users.createdAt}, '%Y-%m')`,
+                month: monthExpression,
                 totalUsers: count(),
             })
             .from(users)
-            .groupBy(sql`DATE_FORMAT(${users.createdAt}, '%Y-%m')`)
-            .orderBy(sql`DATE_FORMAT(${users.createdAt}, '%Y-%m')`);
+            .groupBy(monthExpression)
+            .orderBy(monthExpression);
 
         return {
             success: true,
-            count: result.length,
-            monthlyRegistrations: result.map((item) => ({
-                month: item.month,
-                totalUsers: Number(item.totalUsers),
-            })),
+            data: result,
         };
     }
 

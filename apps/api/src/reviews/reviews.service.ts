@@ -1,4 +1,4 @@
-﻿
+
 import {
     Injectable,
     NotFoundException,
@@ -71,7 +71,7 @@ import {
           reviewText: dto.reviewText ?? null,
         });
       } catch (error: any) {
-        if (error?.code === "ER_DUP_ENTRY") {
+        if (error?.code === "23505") {
           throw new ConflictException(
             "You have already reviewed this movie",
           );

@@ -9,25 +9,35 @@ import { AppModule } from "./app.module.js";
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  const nodeEnv = process.env.NODE_ENV || "development";
+  const port = Number(process.env.PORT) || 4000;
+  const apiPrefix = (
+    process.env.API_PREFIX || "api/v1"
+  ).replace(/^\/+|\/+$/g, "");
+
   // API prefix
-  app.setGlobalPrefix("api/v1");
+  app.setGlobalPrefix(apiPrefix);
 
   // Security headers
   app.use(helmet());
 
-  const allowedOrigins = (
-    process.env.CORS_ORIGINS || "http://localhost:3000"
-  )
+  // CORS configuration
+  const corsOrigins = (process.env.CORS_ORIGINS || "")
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-  if (process.env.NODE_ENV === "production" && !process.env.CORS_ORIGINS) {
-    throw new Error("CORS_ORIGINS must be configured in production");
+  if (nodeEnv === "production" && corsOrigins.length === 0) {
+    throw new Error(
+      "CORS_ORIGINS must contain at least one valid origin in production",
+    );
   }
 
   app.enableCors({
-    origin: allowedOrigins,
+    origin:
+      corsOrigins.length > 0
+        ? corsOrigins
+        : ["http://localhost:3000"],
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
@@ -45,10 +55,11 @@ async function bootstrap() {
     }),
   );
 
-  if (process.env.NODE_ENV !== "production") {
+  // Swagger only in development and test
+  if (nodeEnv !== "production") {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle("Lucrezia Client Cinplex AI API")
-      .setDescription("Streaming platform backend API")
+      .setTitle("Cinema AI API")
+      .setDescription("Cinema AI streaming platform backend API")
       .setVersion("1.0")
       .addBearerAuth()
       .build();
@@ -58,11 +69,14 @@ async function bootstrap() {
     SwaggerModule.setup("api/docs", app, document);
   }
 
-  const port = Number(process.env.PORT) || 4000;
+  await app.listen(port, "0.0.0.0");
 
-  await app.listen(port);
-
-  console.log(`CINEMA AI API is running on port ${port}`);
+  console.log(
+    `CINEMA AI API is running on port ${port} with prefix /${apiPrefix}`,
+  );
 }
 
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  console.error("Failed to start Cinema AI API:", error);
+  process.exit(1);
+});

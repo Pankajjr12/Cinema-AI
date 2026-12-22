@@ -154,7 +154,7 @@ export class TrailersService {
             );
         }
 
-        // Save the new preview in MySQL first
+        // Save the new preview in PostgreSQL first
         await this.database.db
             .update(movies)
             .set({

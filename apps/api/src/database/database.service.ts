@@ -1,39 +1,45 @@
 ﻿
 import {
-    Injectable,
-    OnModuleDestroy,
-    OnModuleInit,
-  } from "@nestjs/common";
-  import { ConfigService } from "@nestjs/config";
-  import { drizzle, type MySql2Database } from "drizzle-orm/mysql2";
-  import mysql from "mysql2/promise";
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import postgres from "postgres";
+import {
+  drizzle,
+  type PostgresJsDatabase,
+} from "drizzle-orm/postgres-js";
 
-  @Injectable()
-  export class DatabaseService
-    implements OnModuleInit, OnModuleDestroy
-  {
-    private pool!: mysql.Pool;
-    db!: MySql2Database;
+import * as schema from "./schema.js";
 
-    constructor(private readonly config: ConfigService) {}
+@Injectable()
+export class DatabaseService implements OnModuleInit, OnModuleDestroy {
+  private client!: ReturnType<typeof postgres>;
 
-    async onModuleInit() {
-      this.pool = mysql.createPool({
-        uri: this.config.getOrThrow<string>("DATABASE_URL"),
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0,
-        ssl: undefined,
-        enableKeepAlive: true,
-        allowPublicKeyRetrieval: true,
-      });
+  db!: PostgresJsDatabase<typeof schema>;
 
-      await this.pool.query("SELECT 1");
+  constructor(private readonly config: ConfigService) {}
 
-      this.db = drizzle(this.pool);
-    }
+  async onModuleInit(): Promise<void> {
+    const databaseUrl =
+      this.config.getOrThrow<string>("DATABASE_URL");
 
-    async onModuleDestroy() {
-      await this.pool?.end();
+    this.client = postgres(databaseUrl, {
+      max: 5,
+      idle_timeout: 20,
+      connect_timeout: 15,
+      prepare: false,
+    });
+
+    await this.client`SELECT 1`;
+
+    this.db = drizzle(this.client, { schema });
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.client) {
+      await this.client.end({ timeout: 5 });
     }
   }
+}
