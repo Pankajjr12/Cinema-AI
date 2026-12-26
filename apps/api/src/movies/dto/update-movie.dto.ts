@@ -48,6 +48,11 @@ export class UpdateMovieDto {
   trailerUrl?: string;
 
   @IsOptional()
+  @IsUrl()
+  @MaxLength(500)
+  previewUrl?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 1 })
   @Min(0)

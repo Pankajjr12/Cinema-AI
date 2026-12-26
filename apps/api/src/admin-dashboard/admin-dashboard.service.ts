@@ -203,8 +203,8 @@ export class AdminDashboardService {
 
     async getMonthlyUserRegistrations() {
         const monthExpression = sql<string>`
-          TO_CHAR(${users.createdAt}, 'YYYY-MM')
-        `;
+    TO_CHAR(${users.createdAt}, 'YYYY-MM')
+    `;
 
         const result = await this.database.db
             .select({

@@ -28,7 +28,10 @@ import { TrailersService } from "../trailers/trailers.service.js";
 
 @Injectable()
 export class MoviesService {
-  constructor(private readonly database: DatabaseService, private readonly trailersService: TrailersService) { }
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly trailersService: TrailersService,
+  ) { }
 
   // Create movie
   async create(dto: CreateMovieDto) {
@@ -229,6 +232,12 @@ export class MoviesService {
         ...(dto.trailerUrl !== undefined && {
           trailerUrl: dto.trailerUrl,
         }),
+
+        // Save generated preview thumbnail image URL
+        ...(dto.previewUrl !== undefined && {
+          previewUrl: dto.previewUrl,
+        }),
+
         ...(dto.rating !== undefined && {
           rating: dto.rating,
         }),
@@ -242,45 +251,47 @@ export class MoviesService {
     };
   }
 
-  // Delete movie
-  // Delete movie and its Cloudinary preview
-async remove(id: string) {
-  const [existingMovie] = await this.database.db
-    .select({
-      id: movies.id,
-      previewPublicId: movies.previewPublicId,
-    })
-    .from(movies)
-    .where(eq(movies.id, id))
-    .limit(1);
+  // Delete movie and its Cloudinary preview asset
+  async remove(id: string) {
+    const [existingMovie] = await this.database.db
+      .select({
+        id: movies.id,
+        previewPublicId: movies.previewPublicId,
+      })
+      .from(movies)
+      .where(eq(movies.id, id))
+      .limit(1);
 
-  if (!existingMovie) {
-    throw new NotFoundException("Movie not found");
+    if (!existingMovie) {
+      throw new NotFoundException("Movie not found");
+    }
+
+    // Delete movie from PostgreSQL first
+    await this.database.db
+      .delete(movies)
+      .where(eq(movies.id, id));
+
+    // Delete its Cloudinary preview asset, if one exists
+    let previewCleanup:
+      | "deleted"
+      | "failed"
+      | "not_required" = "not_required";
+
+    if (existingMovie.previewPublicId) {
+      const deleted =
+        await this.trailersService.deletePreviewAsset(
+          existingMovie.previewPublicId,
+        );
+
+      previewCleanup = deleted ? "deleted" : "failed";
+    }
+
+    return {
+      success: true,
+      message: "Movie deleted successfully",
+      previewCleanup,
+    };
   }
-
-  // Delete movie from PostgreSQL first
-  await this.database.db
-    .delete(movies)
-    .where(eq(movies.id, id));
-
-  // Delete its Cloudinary preview, if one exists
-  let previewCleanup: "deleted" | "failed" | "not_required" =
-    "not_required";
-
-  if (existingMovie.previewPublicId) {
-    const deleted = await this.trailersService.deletePreviewAsset(
-      existingMovie.previewPublicId,
-    );
-
-    previewCleanup = deleted ? "deleted" : "failed";
-  }
-
-  return {
-    success: true,
-    message: "Movie deleted successfully",
-    previewCleanup,
-  };
-}
 
   // Record movie view
   async recordView(movieId: string, userId: string) {
@@ -374,7 +385,6 @@ async remove(id: string) {
     };
   }
 
-
   // Get related movies by genre
   async getRelatedMovies(movieId: string) {
     const [movie] = await this.database.db
@@ -418,5 +428,4 @@ async remove(id: string) {
       movies: relatedMovies,
     };
   }
-
 }

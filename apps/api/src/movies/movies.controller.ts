@@ -12,6 +12,7 @@ import {
   Query,
   Req,
   UseGuards,
+  BadRequestException,
 } from "@nestjs/common";
 
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
@@ -21,6 +22,8 @@ import { RolesGuard } from "../auth/roles.guard.js";
 import { Roles } from "../auth/decorators/roles.decorator.js";
 
 import { MoviesService } from "./movies.service.js";
+import { YouTubeTrailersService } from "./youtube-trailers.service.js";
+
 import { CreateMovieDto } from "./dto/create-movie.dto.js";
 import { UpdateMovieDto } from "./dto/update-movie.dto.js";
 import { MovieQueryDto } from "./dto/movie-query.dto.js";
@@ -34,14 +37,13 @@ interface AuthenticatedRequest {
 }
 
 @ApiTags("Movies")
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
 @Controller("movies")
 export class MoviesController {
   constructor(
     private readonly moviesService: MoviesService,
     private readonly activityLogsService: AdminActivityLogsService,
-  ) {}
+    private readonly youtubeTrailersService: YouTubeTrailersService,
+  ) { }
 
   private async logAdminActivity(
     adminUserId: string,
@@ -58,14 +60,33 @@ export class MoviesController {
         description,
       );
     } catch (error) {
-      // Activity logging failure must not undo a successful movie operation.
       console.error("ADMIN ACTIVITY LOG FAILED:", error);
     }
   }
 
-  // Create movie (Admin only)
+  // Search YouTube trailers - Admin only
+  @Get("youtube-trailers/search")
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("admin")
+  searchYouTubeTrailers(
+    @Query("title") title: string,
+    @Query("year") year?: string,
+  ) {
+    if (!title?.trim()) {
+      throw new BadRequestException("Movie title is required.");
+    }
+
+    return this.youtubeTrailersService.searchTrailers(
+      title,
+      year,
+    );
+  }
+
+  // Create movie - Admin only
   @Post()
-  @UseGuards(RolesGuard)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("admin")
   async create(
     @Body() dto: CreateMovieDto,
@@ -83,25 +104,25 @@ export class MoviesController {
     return result;
   }
 
-  // Get all movies
+  // Get all movies - Public
   @Get()
   findAll(@Query() query: MovieQueryDto) {
     return this.moviesService.findAll(query);
   }
 
-  // Get trending movies
+  // Get trending movies - Public
   @Get("trending")
   getTrending() {
     return this.moviesService.getTrending();
   }
 
-  // Get top-rated movies
+  // Get top-rated movies - Public
   @Get("top-rated")
   getTopRated() {
     return this.moviesService.getTopRated();
   }
 
-  // Get related movies
+  // Get related movies - Public
   @Get(":id/related")
   getRelatedMovies(
     @Param("id", ParseUUIDPipe) id: string,
@@ -109,8 +130,10 @@ export class MoviesController {
     return this.moviesService.getRelatedMovies(id);
   }
 
-  // Record movie view
+  // Record movie view - Authenticated users
   @Post(":id/view")
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
   @HttpCode(200)
   recordView(
     @Param("id", ParseUUIDPipe) id: string,
@@ -122,7 +145,7 @@ export class MoviesController {
     );
   }
 
-  // Get movie by ID
+  // Get movie by ID - Public
   @Get(":id")
   findOne(
     @Param("id", ParseUUIDPipe) id: string,
@@ -130,9 +153,10 @@ export class MoviesController {
     return this.moviesService.findOne(id);
   }
 
-  // Update movie (Admin only)
+  // Update movie - Admin only
   @Patch(":id")
-  @UseGuards(RolesGuard)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("admin")
   async update(
     @Param("id", ParseUUIDPipe) id: string,
@@ -151,9 +175,10 @@ export class MoviesController {
     return result;
   }
 
-  // Delete movie (Admin only)
+  // Delete movie - Admin only
   @Delete(":id")
-  @UseGuards(RolesGuard)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("admin")
   async remove(
     @Param("id", ParseUUIDPipe) id: string,

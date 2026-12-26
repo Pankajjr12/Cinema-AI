@@ -58,7 +58,7 @@ async function bootstrap() {
   // Swagger only in development and test
   if (nodeEnv !== "production") {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle("Cinema AI API")
+      .setTitle("Lucrezia Client CinPlex AI API")
       .setDescription("Cinema AI streaming platform backend API")
       .setVersion("1.0")
       .addBearerAuth()

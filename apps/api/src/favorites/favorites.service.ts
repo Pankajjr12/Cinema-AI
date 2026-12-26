@@ -111,35 +111,22 @@ export class FavoritesService {
 
     //check favorite
     async checkFavorite(userId: string, movieId: string) {
-        const [movie] = await this.database.db
-            .select()
-            .from(favorites)
-            .where(
-                and(
-                    eq(favorites.userId, userId),
-                    eq(favorites.movieId, movieId)
-                ),
-            ).limit(1);
-
-        if (!movie) {
-            throw new NotFoundException("Movie not found");
-        }
-
         const [favorite] = await this.database.db
-            .select()
+            .select({ id: favorites.id })
             .from(favorites)
             .where(
                 and(
                     eq(favorites.userId, userId),
-                    eq(favorites.movieId, movieId)
+                    eq(favorites.movieId, movieId),
                 ),
-            ).limit(1);
+            )
+            .limit(1);
 
         return {
             success: true,
             movieId,
-            isFavorite: Boolean(favorite)
-        }
+            isFavorite: Boolean(favorite),
+        };
     }
 
     //get total favorites count
