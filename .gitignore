@@ -1,4 +1,4 @@
-# Dependencies
+﻿# Dependencies
 node_modules/
 .pnpm-store/
 
@@ -35,4 +35,3 @@ apps/api/drizzle_backup/
 *.tsbuildinfo
 
 # Keep nested frontend repository separate for now
-/apps/web/

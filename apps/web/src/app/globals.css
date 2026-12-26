@@ -1,0 +1,246 @@
+﻿@import "tailwindcss";
+
+:root {
+  --background: #080808;
+  --foreground: #f5f5f5;
+  --surface: #141414;
+  --surface-light: #202020;
+  --muted: #a3a3a3;
+  --primary: #e50914;
+  --accent: #ff3038;
+  --border: rgba(255, 255, 255, 0.1);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--background);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: var(--primary);
+  color: white;
+}
+
+.movie-card {
+  transition: transform 220ms ease, border-color 220ms ease;
+}
+
+.movie-card:hover {
+  transform: translateY(-6px);
+}
+
+.hero-overlay {
+  background: linear-gradient(
+      90deg,
+      #080808 0%,
+      rgba(8, 8, 8, 0.85) 35%,
+      rgba(8, 8, 8, 0.15) 100%
+    ),
+    linear-gradient(0deg, #080808 0%, transparent 55%);
+}
+
+.cinema-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #444 transparent;
+}
+
+.cinema-scrollbar::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.cinema-scrollbar::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 10px;
+}
+
+.cinema-button {
+  background: var(--primary);
+  color: white;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.cinema-button:hover {
+  background: #b80710;
+  transform: translateY(-1px);
+}
+
+@media (max-width: 640px) {
+  .hero-overlay {
+    background: linear-gradient(0deg, #080808 0%, rgba(8, 8, 8, 0.4) 75%),
+      linear-gradient(90deg, rgba(8, 8, 8, 0.4), transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ========================================
+   CINPLEX — MIDNIGHT MAROON THEME
+======================================== */
+
+:root {
+  --cinplex-bg: #050914;
+  --cinplex-surface: #090f1c;
+  --cinplex-card: #0d1626;
+  --cinplex-card-hover: #142038;
+
+  --cinplex-blue: #172b49;
+  --cinplex-blue-light: #29466d;
+
+  --cinplex-maroon: #35101f;
+  --cinplex-wine: #7f2945;
+  --cinplex-accent: #a94765;
+
+  --cinplex-text: #f4f2f5;
+  --cinplex-muted: #a1a9b8;
+  --cinplex-border: rgba(155, 173, 204, 0.13);
+}
+
+html {
+  background: var(--cinplex-bg);
+  color-scheme: dark;
+}
+
+body {
+  background: radial-gradient(
+      ellipse at 10% 0%,
+      rgba(23, 43, 73, 0.35),
+      transparent 38%
+    ),
+    radial-gradient(ellipse at 90% 10%, rgba(88, 25, 49, 0.22), transparent 35%),
+    var(--cinplex-bg);
+
+  color: var(--cinplex-text);
+}
+
+/* Selection */
+::selection {
+  background: #7f2945;
+  color: white;
+}
+
+/* Premium scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #050914;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(#29466d, #7f2945);
+  border-radius: 20px;
+}
+
+/* Cinematic background */
+.cinplex-background {
+  background: radial-gradient(
+      circle at 15% 20%,
+      rgba(32, 65, 112, 0.3),
+      transparent 35%
+    ),
+    radial-gradient(circle at 85% 15%, rgba(105, 30, 58, 0.25), transparent 35%),
+    linear-gradient(135deg, #050914, #090d18 55%, #160b16);
+}
+
+/* Glass navigation */
+.cinplex-glass {
+  background: rgba(5, 9, 20, 0.72);
+  border: 1px solid var(--cinplex-border);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* Movie cards */
+.cinplex-card {
+  background: linear-gradient(
+    145deg,
+    rgba(20, 32, 56, 0.85),
+    rgba(9, 15, 28, 0.96)
+  );
+  border: 1px solid var(--cinplex-border);
+  transition: transform 0.35s ease, border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+.cinplex-card:hover {
+  transform: translateY(-7px);
+  border-color: rgba(127, 41, 69, 0.65);
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.4), 0 0 30px rgba(127, 41, 69, 0.12);
+}
+
+/* Maroon gradient button */
+.cinplex-button {
+  background: linear-gradient(110deg, #571d35, #8b3452);
+  color: white;
+  transition: all 0.3s ease;
+}
+
+.cinplex-button:hover {
+  background: linear-gradient(110deg, #71304b, #a94765);
+  box-shadow: 0 8px 28px rgba(127, 41, 69, 0.3);
+  transform: translateY(-2px);
+}
+
+/* Subtle ambient glow */
+.cinplex-glow {
+  background: linear-gradient(
+    135deg,
+    rgba(41, 70, 109, 0.22),
+    rgba(127, 41, 69, 0.2)
+  );
+  filter: blur(80px);
+  pointer-events: none;
+}
+/* Hide scrollbars while preserving scrolling */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
