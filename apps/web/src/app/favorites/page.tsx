@@ -19,7 +19,7 @@ import {
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { apiFetch } from "@/lib/api";
-import { getAccessToken } from "@/lib/auth";
+import { getAccessToken, getCurrentUser } from "@/lib/auth";
 import { useSavedMovies } from "@/context/SavedMoviesContext";
 
 interface FavoriteMovie {
@@ -59,9 +59,15 @@ export default function FavoritesPage() {
 
   const loadFavorites = useCallback(async () => {
     const token = getAccessToken();
+    const currentUser = getCurrentUser();
 
-    if (!token) {
-      router.replace("/login");
+    if (!token || !currentUser) {
+      router.replace("/login?redirect=/favorites");
+      return;
+    }
+
+    if (currentUser.role !== "user") {
+      router.replace(currentUser.role === "admin" ? "/admin" : "/");
       return;
     }
 

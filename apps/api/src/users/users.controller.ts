@@ -35,16 +35,20 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly activityLogsService: AdminActivityLogsService,
-  ) {}
+  ) { }
 
   // Normal user endpoints
 
   @Get("profile")
+  @UseGuards(RolesGuard)
+  @Roles("user")
   getProfile(@Request() req: { user: { userId: string } }) {
     return this.usersService.getProfile(req.user.userId);
   }
 
   @Patch("profile")
+  @UseGuards(RolesGuard)
+  @Roles("user")
   updateProfile(
     @Request() req: { user: { userId: string } },
     @Body() dto: UpdateProfileDto,
@@ -53,6 +57,8 @@ export class UsersController {
   }
 
   @Post("change-password")
+  @UseGuards(RolesGuard)
+  @Roles("user")
   changePassword(
     @Request() req: { user: { userId: string } },
     @Body() dto: ChangePasswordDto,
@@ -61,6 +67,8 @@ export class UsersController {
   }
 
   @Delete("account")
+  @UseGuards(RolesGuard)
+  @Roles("user")
   deleteAccount(
     @Request() req: { user: { userId: string } },
     @Body() dto: DeleteAccountDto,
@@ -84,7 +92,6 @@ export class UsersController {
     return this.usersService.getUserById(id);
   }
 
-  // Change user role
   @Patch(":id/role")
   @UseGuards(RolesGuard)
   @Roles("admin")
@@ -110,7 +117,6 @@ export class UsersController {
     return result;
   }
 
-  // Admin update user
   @Patch(":id")
   @UseGuards(RolesGuard)
   @Roles("admin")
@@ -132,7 +138,6 @@ export class UsersController {
     return result;
   }
 
-  // Admin delete user
   @Delete(":id")
   @UseGuards(RolesGuard)
   @Roles("admin")

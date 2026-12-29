@@ -26,7 +26,7 @@ import { toast } from "sonner";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { apiFetch } from "@/lib/api";
-import { clearAuth, getAccessToken, logout } from "@/lib/auth";
+import { clearAuth, getAccessToken, getCurrentUser, logout } from "@/lib/auth";
 
 interface ProfileUser {
   id: string;
@@ -99,8 +99,16 @@ export default function ProfilePage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   const loadProfile = useCallback(async () => {
-    if (!getAccessToken()) {
-      router.replace("/login");
+    const token = getAccessToken();
+    const currentUser = getCurrentUser();
+
+    if (!token || !currentUser) {
+      router.replace("/login?redirect=/profile");
+      return;
+    }
+
+    if (currentUser.role !== "user") {
+      router.replace(currentUser.role === "admin" ? "/admin" : "/");
       return;
     }
 
@@ -112,6 +120,11 @@ export default function ProfilePage() {
 
       if (!response.success || !response.user) {
         throw new Error("Unable to load your profile.");
+      }
+
+      if (response.user.role !== "user") {
+        router.replace("/admin");
+        return;
       }
 
       setUser(response.user);

@@ -19,6 +19,16 @@ import { apiFetch } from "@/lib/api";
 
 type VerificationStatus = "loading" | "success" | "error";
 
+interface VerificationResponse {
+  success: boolean;
+  message: string;
+}
+
+interface VerificationRequest {
+  token: string;
+  promise: Promise<VerificationResponse>;
+}
+
 function VerificationContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
@@ -26,42 +36,53 @@ function VerificationContent() {
   const [status, setStatus] = useState<VerificationStatus>("loading");
   const [message, setMessage] = useState("Verifying your email address...");
 
-  const verificationAttempted = useRef<string | null>(null);
+  // Share one request between React Strict Mode effect executions.
+  const verificationRequest = useRef<VerificationRequest | null>(null);
 
   useEffect(() => {
     let active = true;
 
-    if (verificationAttempted.current === (token ?? "")) {
+    if (!token) {
+      const errorMessage =
+        "The verification link is invalid or missing its token.";
+
+      setStatus("error");
+      setMessage(errorMessage);
+
+      toast.error("Invalid verification link", {
+        description: errorMessage,
+      });
+
       return () => {
         active = false;
       };
     }
 
-    verificationAttempted.current = token ?? "";
+    setStatus("loading");
+    setMessage("Verifying your email address...");
 
-    async function verifyEmail() {
-      if (!token) {
-        const errorMessage =
-          "The verification link is invalid or missing its token.";
+    let request: Promise<VerificationResponse>;
 
-        setStatus("error");
-        setMessage(errorMessage);
+    const existingRequest = verificationRequest.current;
 
-        toast.error("Invalid verification link", {
-          description: errorMessage,
-        });
+    if (existingRequest?.token === token) {
+      // Reuse the request instead of accidentally skipping verification.
+      request = existingRequest.promise;
+    } else {
+      request = apiFetch<VerificationResponse>("/auth/verify-email", {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      });
 
-        return;
-      }
+      verificationRequest.current = {
+        token,
+        promise: request,
+      };
+    }
 
+    async function handleVerification() {
       try {
-        const response = await apiFetch<{
-          success: boolean;
-          message: string;
-        }>("/auth/verify-email", {
-          method: "POST",
-          body: JSON.stringify({ token }),
-        });
+        const response = await request;
 
         if (!active) return;
 
@@ -96,7 +117,7 @@ function VerificationContent() {
       }
     }
 
-    void verifyEmail();
+    void handleVerification();
 
     return () => {
       active = false;
@@ -106,6 +127,7 @@ function VerificationContent() {
   return (
     <div className="relative flex min-h-[65vh] items-center justify-center overflow-hidden px-4 py-24">
       <div className="pointer-events-none absolute left-1/2 top-1/2 h-[500px] w-[500px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500/[0.08] blur-[130px]" />
+
       <div className="pointer-events-none absolute left-[15%] top-[20%] h-64 w-64 rounded-full bg-violet-500/[0.08] blur-[110px]" />
 
       <div className="relative w-full max-w-lg">

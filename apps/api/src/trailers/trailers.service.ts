@@ -6,9 +6,11 @@ import {
     BadRequestException,
 } from "@nestjs/common";
 import { v2 as cloudinary } from "cloudinary";
+
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { DatabaseService } from "../database/database.service.js";
+import { RedisService } from "../redis/redis.service.js";
 import { movies } from "../database/schema.js";
 
 @Injectable()
@@ -23,7 +25,7 @@ export class TrailersService {
     // Maximum preview duration: 5 minutes
     private readonly maxDuration = 300;
 
-    constructor(private readonly database: DatabaseService) {
+    constructor(private readonly database: DatabaseService, private readonly redis: RedisService,) {
         if (!this.cloudName || !this.apiKey || !this.apiSecret) {
             throw new InternalServerErrorException(
                 "Cloudinary environment variables are missing",
@@ -89,12 +91,12 @@ export class TrailersService {
         }
     }
 
-    /**
-     * Verify an uploaded preview and save it against a movie.
-     */
+
     async savePreview(movieId: string, publicId: string) {
         if (!publicId || typeof publicId !== "string") {
-            throw new BadRequestException("A valid Cloudinary public ID is required");
+            throw new BadRequestException(
+                "A valid Cloudinary public ID is required",
+            );
         }
 
         const [movie] = await this.database.db
@@ -127,7 +129,9 @@ export class TrailersService {
 
         // Only MP4 videos are accepted.
         if (video.format?.toLowerCase() !== "mp4") {
-            throw new BadRequestException("Only MP4 preview videos are allowed");
+            throw new BadRequestException(
+                "Only MP4 preview videos are allowed",
+            );
         }
 
         // Verify file size.
@@ -181,12 +185,37 @@ export class TrailersService {
                 previewDuration: movies.previewDuration,
             });
 
-        // Delete the previous preview only after the new one is saved.
+        // Invalidate cached movie data after preview update.
+        await Promise.all([
+            this.redis.delByPattern("cinema:movies:list:*"),
+            this.redis.del(`cinema:movies:detail:${movieId}`),
+            this.redis.delByPattern("cinema:movies:trending:*"),
+            this.redis.delByPattern("cinema:movies:top-rated:*"),
+            this.redis.delByPattern("cinema:movies:related:*"),
+        ]);
+
+        // Track previous preview cleanup.
+        let previousPreviewCleanup:
+            | "deleted"
+            | "failed"
+            | "not_required" = "not_required";
+
+        // Delete the old preview only after the new preview is saved.
         if (
             movie.previewPublicId &&
             movie.previewPublicId !== actualPublicId
         ) {
-            await this.deletePreviewAsset(movie.previewPublicId);
+            const deleted = await this.deletePreviewAsset(
+                movie.previewPublicId,
+            );
+
+            previousPreviewCleanup = deleted ? "deleted" : "failed";
+
+            if (!deleted) {
+                console.warn(
+                    `Previous Cloudinary preview cleanup failed: ${movie.previewPublicId}`,
+                );
+            }
         }
 
         return {
@@ -195,14 +224,19 @@ export class TrailersService {
             data: {
                 ...updatedMovie,
                 size: video.bytes,
-                sizeMB: Number((video.bytes / (1024 * 1024)).toFixed(2)),
+                sizeMB: Number(
+                    (video.bytes / (1024 * 1024)).toFixed(2),
+                ),
                 format: video.format,
                 duration,
                 maxDuration: this.maxDuration,
+                maxDurationMinutes: 5,
                 maxSizeMB: 10,
+                previousPreviewCleanup,
             },
         };
     }
+
 
     /**
      * Test Cloudinary connection.

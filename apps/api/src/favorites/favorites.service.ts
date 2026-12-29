@@ -1,15 +1,38 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { DatabaseService } from '../database/database.service.js';
-import { favorites, movies } from '../database/schema.js';
-import { and, count, desc, eq } from 'drizzle-orm';
-import { randomUUID } from 'crypto';
+
+import {
+    ConflictException,
+    Injectable,
+    NotFoundException,
+} from "@nestjs/common";
+
+import { DatabaseService } from "../database/database.service.js";
+import { RedisService } from "../redis/redis.service.js";
+import { favorites, movies } from "../database/schema.js";
+
+import {
+    and,
+    count,
+    desc,
+    eq,
+} from "drizzle-orm";
+
+import { randomUUID } from "crypto";
 
 @Injectable()
 export class FavoritesService {
+    constructor(
+        private readonly database: DatabaseService,
+        private readonly redis: RedisService,
+    ) { }
 
-    constructor(private readonly database: DatabaseService) { }
+    // Invalidate movie caches after favorite changes.
+    private async invalidateFavoriteCaches(): Promise<void> {
+        await Promise.all([
+            this.redis.delByPattern("cinema:movies:list:*"),
+        ]);
+    }
 
-    //Add to favorites
+    // Add to favorites
     async addFavorite(userId: string, movieId: string) {
         const [movie] = await this.database.db
             .select()
@@ -36,7 +59,6 @@ export class FavoritesService {
             throw new ConflictException(
                 "Movie is already in your favorites",
             );
-
         }
 
         try {
@@ -44,34 +66,37 @@ export class FavoritesService {
                 id: randomUUID(),
                 userId,
                 movieId,
-            })
+            });
         } catch (error: any) {
             if (error?.code === "23505") {
                 throw new ConflictException(
                     "Movie is already in your favorites",
                 );
             }
+
             throw error;
         }
+
+        await this.invalidateFavoriteCaches();
+
         return {
             success: true,
-            message: "Movie added to favorites successfully"
+            message: "Movie added to favorites successfully",
         };
-
     }
 
-    //Get All favorite
+    // Get all favorites
     async getFavorites(userId: string) {
         const favoriteMovies = await this.database.db
             .select({
                 favoriteId: favorites.id,
                 addedAt: favorites.createdAt,
-                movie: movies
+                movie: movies,
             })
             .from(favorites)
             .innerJoin(
                 movies,
-                eq(favorites.movieId, movies.id)
+                eq(favorites.movieId, movies.id),
             )
             .where(eq(favorites.userId, userId))
             .orderBy(desc(favorites.createdAt));
@@ -80,10 +105,10 @@ export class FavoritesService {
             success: true,
             count: favoriteMovies.length,
             movies: favoriteMovies,
-        }
+        };
     }
 
-    //Remove from favorite
+    // Remove from favorites
     async removeFavorite(userId: string, movieId: string) {
         const [favorite] = await this.database.db
             .select({ id: favorites.id })
@@ -91,25 +116,30 @@ export class FavoritesService {
             .where(
                 and(
                     eq(favorites.userId, userId),
-                    eq(favorites.movieId, movieId)
+                    eq(favorites.movieId, movieId),
                 ),
             )
             .limit(1);
 
         if (!favorite) {
-            throw new NotFoundException("Movie not found in your favorites")
+            throw new NotFoundException(
+                "Movie not found in your favorites",
+            );
         }
 
-        await this.database.db.delete(favorites)
-            .where(eq(favorites.id, favorite.id))
+        await this.database.db
+            .delete(favorites)
+            .where(eq(favorites.id, favorite.id));
+
+        await this.invalidateFavoriteCaches();
 
         return {
             success: true,
             message: "Movie removed from favorites",
-        }
+        };
     }
 
-    //check favorite
+    // Check favorite
     async checkFavorite(userId: string, movieId: string) {
         const [favorite] = await this.database.db
             .select({ id: favorites.id })
@@ -129,7 +159,7 @@ export class FavoritesService {
         };
     }
 
-    //get total favorites count
+    // Get total favorites count
     async getFavoritesCount(userId: string) {
         const [result] = await this.database.db
             .select({ total: count() })
@@ -138,7 +168,7 @@ export class FavoritesService {
 
         return {
             success: true,
-            totalFavorites: Number(result?.total ?? 0)
-        }
+            totalFavorites: Number(result?.total ?? 0),
+        };
     }
 }

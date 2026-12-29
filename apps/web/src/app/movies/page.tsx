@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
 import Link from "next/link";
+
 import {
   Search,
   Film,
@@ -19,10 +21,10 @@ import {
 
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
-import { getMovies, type Movie } from "@/lib/movies";
+
+import { getMovies, getMovieGenres, type Movie } from "@/lib/movies";
 
 const PAGE_SIZE = 20;
-const API_PAGE_SIZE = 100;
 
 type SortOption = "latest" | "oldest" | "rating" | "lowestRating" | "title";
 
@@ -33,21 +35,6 @@ const sortLabels: Record<SortOption, string> = {
   lowestRating: "Lowest Rated",
   title: "Alphabetical",
 };
-
-function getMovieGenres(genre?: string): string[] {
-  return (genre ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
-function getReleaseTimestamp(movie: Movie): number | null {
-  if (!movie.releaseDate) return null;
-
-  const timestamp = Date.parse(movie.releaseDate);
-
-  return Number.isNaN(timestamp) ? null : timestamp;
-}
 
 function getMovieRating(movie: Movie): number | null {
   if (movie.rating === undefined || movie.rating === null) {
@@ -84,6 +71,7 @@ function MovieCard({ movie }: { movie: Movie }) {
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3">
               <Film size={34} className="text-white/20" />
+
               <span className="px-4 text-center text-xs text-white/35">
                 Image unavailable
               </span>
@@ -116,6 +104,7 @@ function MovieCard({ movie }: { movie: Movie }) {
 
             <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-400 sm:text-[11px]">
               <span>{year}</span>
+
               <span className="flex shrink-0 items-center gap-1 text-slate-300">
                 Details
                 <ArrowUpRight size={12} />
@@ -134,7 +123,9 @@ function MovieSkeleton() {
       {Array.from({ length: 10 }).map((_, index) => (
         <div key={index} className="min-w-0 animate-pulse">
           <div className="aspect-[2/3] rounded-xl bg-white/[0.07]" />
+
           <div className="mt-3 h-4 w-3/4 rounded-full bg-white/[0.07]" />
+
           <div className="mt-2 h-3 w-1/2 rounded-full bg-white/[0.05]" />
         </div>
       ))}
@@ -203,141 +194,154 @@ function Pagination({
 
 export default function MoviesPage() {
   const [movies, setMovies] = useState<Movie[]>([]);
+  const [genres, setGenres] = useState<string[]>(["All"]);
+
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
   const [genre, setGenre] = useState("All");
   const [sort, setSort] = useState<SortOption>("latest");
+
   const [page, setPage] = useState(1);
+  const [totalMovies, setTotalMovies] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [currentYear, setCurrentYear] = useState<number | null>(null);
 
-  // Load every available backend page.
+  const requestIdRef = useRef(0);
+
+  // Debounced search: wait 350ms after typing stops.
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 350);
+
+    return () => clearTimeout(timeout);
+  }, [search]);
+
+  // Load the complete genre list from the backend.
+  useEffect(() => {
+    let active = true;
+
+    async function loadGenres() {
+      try {
+        const response = await getMovieGenres();
+
+        if (!active) return;
+
+        const availableGenres = response.genres ?? [];
+
+        setGenres([
+          "All",
+          ...availableGenres.filter((item) => item.toLowerCase() !== "all"),
+        ]);
+      } catch (err) {
+        console.error("Unable to load movie genres:", err);
+      }
+    }
+
+    void loadGenres();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load one page of movies from the backend.
   const loadMovies = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+
+    const sortOptions: Record<
+      SortOption,
+      {
+        sortBy: "title" | "rating" | "releaseDate";
+        sortOrder: "asc" | "desc";
+      }
+    > = {
+      latest: {
+        sortBy: "releaseDate",
+        sortOrder: "desc",
+      },
+      oldest: {
+        sortBy: "releaseDate",
+        sortOrder: "asc",
+      },
+      rating: {
+        sortBy: "rating",
+        sortOrder: "desc",
+      },
+      lowestRating: {
+        sortBy: "rating",
+        sortOrder: "asc",
+      },
+      title: {
+        sortBy: "title",
+        sortOrder: "asc",
+      },
+    };
+
     try {
       setLoading(true);
       setError("");
 
-      const firstResponse = await getMovies(1, API_PAGE_SIZE);
+      const response = await getMovies({
+        page,
+        limit: PAGE_SIZE,
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(genre !== "All" ? { genre } : {}),
+        ...sortOptions[sort],
+      });
 
-      const allMovies = [...(firstResponse.movies ?? [])];
-
-      const totalPages = Math.max(1, Number(firstResponse.totalPages) || 1);
-
-      for (let nextPage = 2; nextPage <= totalPages; nextPage++) {
-        const response = await getMovies(nextPage, API_PAGE_SIZE);
-
-        allMovies.push(...(response.movies ?? []));
+      // Ignore stale responses.
+      if (requestId !== requestIdRef.current) {
+        return;
       }
 
-      setMovies(allMovies);
+      setMovies(response.movies ?? []);
+      setTotalMovies(Number(response.total) || 0);
+      setTotalPages(Math.max(1, Number(response.totalPages) || 1));
     } catch (err) {
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
+
       setError(
         err instanceof Error
           ? err.message
           : "Unable to load movies. Please try again."
       );
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [page, debouncedSearch, genre, sort]);
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
-    void loadMovies();
-  }, [loadMovies]);
+  }, []);
 
-  // Build a unique genre list, ignoring capitalization differences.
-  const genres = useMemo(() => {
-    const uniqueGenres = new Map<string, string>();
-
-    movies.forEach((movie) => {
-      getMovieGenres(movie.genre).forEach((item) => {
-        const normalized = item.toLowerCase();
-
-        if (!uniqueGenres.has(normalized)) {
-          uniqueGenres.set(normalized, item);
-        }
-      });
-    });
-
-    return [
-      "All",
-      ...Array.from(uniqueGenres.values()).sort((a, b) => a.localeCompare(b)),
-    ];
-  }, [movies]);
-
-  // Search, filter and sort movies.
-  const filteredMovies = useMemo(() => {
-    const searchValue = search.trim().toLowerCase();
-
-    let result = movies.filter((movie) => {
-      const movieGenres = getMovieGenres(movie.genre);
-
-      const matchesSearch =
-        !searchValue ||
-        movie.title.toLowerCase().includes(searchValue) ||
-        movieGenres.some((item) => item.toLowerCase().includes(searchValue)) ||
-        (movie.description ?? "").toLowerCase().includes(searchValue);
-
-      const matchesGenre =
-        genre === "All" ||
-        movieGenres.some((item) => item.toLowerCase() === genre.toLowerCase());
-
-      return matchesSearch && matchesGenre;
-    });
-
-    if (sort === "latest" || sort === "oldest") {
-      result = [...result].sort((a, b) => {
-        const dateA = getReleaseTimestamp(a);
-        const dateB = getReleaseTimestamp(b);
-
-        // Movies without dates stay at the bottom.
-        if (dateA === null && dateB === null) return 0;
-        if (dateA === null) return 1;
-        if (dateB === null) return -1;
-
-        return sort === "latest" ? dateB - dateA : dateA - dateB;
-      });
-    } else if (sort === "rating" || sort === "lowestRating") {
-      result = [...result].sort((a, b) => {
-        const ratingA = getMovieRating(a);
-        const ratingB = getMovieRating(b);
-
-        // Movies without ratings stay at the bottom.
-        if (ratingA === null && ratingB === null) return 0;
-        if (ratingA === null) return 1;
-        if (ratingB === null) return -1;
-
-        return sort === "rating" ? ratingB - ratingA : ratingA - ratingB;
-      });
-    } else {
-      result = [...result].sort((a, b) => a.title.localeCompare(b.title));
-    }
-
-    return result;
-  }, [movies, search, genre, sort]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredMovies.length / PAGE_SIZE));
-
-  const currentPage = Math.min(page, totalPages);
-
-  const currentMovies = filteredMovies.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE
-  );
-
-  // Reset pagination whenever filters or sorting change.
   useEffect(() => {
-    setPage(1);
-  }, [search, genre, sort]);
+    void loadMovies();
+
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [loadMovies]);
 
   function clearFilters() {
     setSearch("");
+    setDebouncedSearch("");
     setGenre("All");
     setSort("latest");
     setPage(1);
   }
+
+  const currentMovies = movies;
+  const currentPage = page;
 
   const hasActiveFilters =
     search.trim() !== "" || genre !== "All" || sort !== "latest";
@@ -346,6 +350,7 @@ export default function MoviesPage() {
     <main className="min-h-screen overflow-hidden bg-[#080d18] text-white">
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <div className="absolute -left-48 top-60 h-[450px] w-[450px] rounded-full bg-blue-500/[0.045] blur-[150px]" />
+
         <div className="absolute -right-48 top-[700px] h-[450px] w-[450px] rounded-full bg-rose-500/[0.045] blur-[150px]" />
       </div>
 
@@ -353,7 +358,10 @@ export default function MoviesPage() {
         <Navbar
           search={search}
           searchOpen={searchOpen}
-          onSearchChange={setSearch}
+          onSearchChange={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
           onToggleSearch={() => setSearchOpen((previous) => !previous)}
         />
       </div>
@@ -395,11 +403,11 @@ export default function MoviesPage() {
 
                 <div>
                   <p className="text-lg font-black tabular-nums">
-                    {loading ? "..." : movies.length}
+                    {loading ? "..." : totalMovies}
                   </p>
 
                   <p className="text-[9px] uppercase tracking-[0.16em] text-slate-400">
-                    Loaded Movies
+                    Total Movies
                   </p>
                 </div>
               </div>
@@ -443,7 +451,7 @@ export default function MoviesPage() {
             </div>
 
             <p className="text-xs text-slate-500">
-              {filteredMovies.length} matching movies
+              {totalMovies} matching movies
             </p>
           </div>
         </div>
@@ -460,7 +468,10 @@ export default function MoviesPage() {
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search titles, genres or descriptions..."
                 aria-label="Search movies or genres"
                 className="w-full rounded-lg border border-white/10 bg-[#0b1220] py-3.5 pl-10 pr-10 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-rose-400/50 focus:ring-2 focus:ring-rose-500/10"
@@ -469,7 +480,11 @@ export default function MoviesPage() {
               {search && (
                 <button
                   type="button"
-                  onClick={() => setSearch("")}
+                  onClick={() => {
+                    setSearch("");
+                    setDebouncedSearch("");
+                    setPage(1);
+                  }}
                   aria-label="Clear search"
                   className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 transition hover:text-white"
                 >
@@ -487,7 +502,10 @@ export default function MoviesPage() {
 
                 <select
                   value={genre}
-                  onChange={(event) => setGenre(event.target.value)}
+                  onChange={(event) => {
+                    setGenre(event.target.value);
+                    setPage(1);
+                  }}
                   aria-label="Filter by genre"
                   className="w-full min-w-[125px] bg-transparent py-3.5 text-sm text-slate-200 outline-none"
                 >
@@ -501,7 +519,10 @@ export default function MoviesPage() {
 
               <select
                 value={sort}
-                onChange={(event) => setSort(event.target.value as SortOption)}
+                onChange={(event) => {
+                  setSort(event.target.value as SortOption);
+                  setPage(1);
+                }}
                 aria-label="Sort movies"
                 className="rounded-lg border border-white/10 bg-[#0b1220] px-4 py-3.5 text-sm text-slate-200 outline-none transition focus:border-rose-400/50"
               >
@@ -530,7 +551,10 @@ export default function MoviesPage() {
                 <button
                   key={item}
                   type="button"
-                  onClick={() => setGenre(item)}
+                  onClick={() => {
+                    setGenre(item);
+                    setPage(1);
+                  }}
                   aria-pressed={genre === item}
                   className={`shrink-0 rounded-full border px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider transition ${
                     genre === item
@@ -553,7 +577,7 @@ export default function MoviesPage() {
             </h3>
 
             <p className="mt-1 text-xs text-slate-500">
-              Showing {currentMovies.length} of {filteredMovies.length} movies
+              Showing {currentMovies.length} of {totalMovies} movies
             </p>
           </div>
 
@@ -619,7 +643,7 @@ export default function MoviesPage() {
               ))}
             </div>
 
-            {filteredMovies.length > PAGE_SIZE && (
+            {totalMovies > PAGE_SIZE && (
               <Pagination
                 page={currentPage}
                 totalPages={totalPages}

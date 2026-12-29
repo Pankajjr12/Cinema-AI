@@ -20,7 +20,7 @@ import { toast } from "sonner";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { apiFetch } from "@/lib/api";
-import { getAccessToken } from "@/lib/auth";
+import { getAccessToken, getCurrentUser } from "@/lib/auth";
 
 interface WatchlistMovie {
   id: string;
@@ -52,9 +52,15 @@ export default function WatchlistPage() {
 
   const loadWatchlist = useCallback(async () => {
     const token = getAccessToken();
+    const currentUser = getCurrentUser();
 
-    if (!token) {
-      router.replace("/login");
+    if (!token || !currentUser) {
+      router.replace("/login?redirect=/watchlist");
+      return;
+    }
+
+    if (currentUser.role !== "user") {
+      router.replace(currentUser.role === "admin" ? "/admin" : "/");
       return;
     }
 
@@ -85,14 +91,17 @@ export default function WatchlistPage() {
 
   async function handleRemove(movieId: string) {
     const token = getAccessToken();
+    const currentUser = getCurrentUser();
 
-    if (!token) {
+    if (!token || !currentUser || currentUser.role !== "user") {
       toast.warning("Login required", {
-        description: "Please log in to manage your watchlist.",
+        description: "Please log in with a regular user account.",
         duration: 3000,
       });
 
-      router.replace("/login");
+      router.replace(
+        !token || !currentUser ? "/login?redirect=/watchlist" : "/admin"
+      );
       return;
     }
 

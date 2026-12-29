@@ -9,6 +9,9 @@ import { AppModule } from "./app.module.js";
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  // Enable graceful shutdown hooks
+  app.enableShutdownHooks();
+
   const nodeEnv = process.env.NODE_ENV || "development";
   const port = Number(process.env.PORT) || 4000;
   const apiPrefix = (
@@ -19,7 +22,19 @@ async function bootstrap() {
   app.setGlobalPrefix(apiPrefix);
 
   // Security headers
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: true,
+      crossOriginEmbedderPolicy: false,
+      hsts:
+        nodeEnv === "production"
+          ? {
+            maxAge: 31536000,
+            includeSubDomains: true,
+          }
+          : false,
+    }),
+  );
 
   // CORS configuration
   const corsOrigins = (process.env.CORS_ORIGINS || "")

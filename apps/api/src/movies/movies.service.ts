@@ -9,6 +9,7 @@ import {
   eq,
   like,
   and,
+  or,
   count,
   asc,
   desc,
@@ -18,8 +19,10 @@ import {
   sql,
 } from "drizzle-orm";
 
-import { randomUUID } from "node:crypto";
+
+import { randomUUID, createHash } from "node:crypto";
 import { DatabaseService } from "../database/database.service.js";
+import { RedisService } from "../redis/redis.service.js";
 import { movies, movieViews } from "../database/schema.js";
 import { CreateMovieDto } from "./dto/create-movie.dto.js";
 import { UpdateMovieDto } from "./dto/update-movie.dto.js";
@@ -31,7 +34,33 @@ export class MoviesService {
   constructor(
     private readonly database: DatabaseService,
     private readonly trailersService: TrailersService,
+    private readonly redis: RedisService,
   ) { }
+
+
+  private buildCacheKey(prefix: string, value?: unknown): string {
+    if (value === undefined) {
+      return prefix;
+    }
+
+    const hash = createHash("sha256")
+      .update(JSON.stringify(value))
+      .digest("hex");
+
+    return `${prefix}:${hash}`;
+  }
+
+  private async invalidateMovieCaches(): Promise<void> {
+    await Promise.all([
+      this.redis.delByPattern("cinema:movies:list:*"),
+      this.redis.del("cinema:movies:genres"),
+      this.redis.delByPattern("cinema:movies:detail:*"),
+      this.redis.delByPattern("cinema:movies:trending:*"),
+      this.redis.delByPattern("cinema:movies:top-rated:*"),
+      this.redis.delByPattern("cinema:movies:related:*"),
+    ]);
+  }
+
 
   // Create movie
   async create(dto: CreateMovieDto) {
@@ -51,6 +80,8 @@ export class MoviesService {
       rating: dto.rating ?? null,
     });
 
+    await this.invalidateMovieCaches();
+
     return {
       success: true,
       message: "Movie created successfully",
@@ -58,8 +89,31 @@ export class MoviesService {
     };
   }
 
+
   // Get all movies with search, filters, sorting and pagination
   async findAll(query: MovieQueryDto) {
+
+    const cacheKey = this.buildCacheKey(
+      "cinema:movies:list",
+      {
+        search: query.search?.trim() || "",
+        genre: query.genre?.trim() || "",
+        year: query.year ?? null,
+        minRating: query.minRating ?? null,
+        maxRating: query.maxRating ?? null,
+        page: query.page ?? 1,
+        limit: query.limit ?? 10,
+        sortBy: query.sortBy ?? "title",
+        sortOrder: query.sortOrder ?? "desc",
+      },
+    );
+
+    const cached = await this.redis.get<any>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
+
     const page = Math.max(
       1,
       Math.floor(Number(query.page) || 1),
@@ -71,19 +125,32 @@ export class MoviesService {
     );
 
     const offset = (page - 1) * limit;
-
     const conditions = [];
 
-    // Search by movie title
+    // Search across title, description and genre
     if (query.search?.trim()) {
+      const searchTerm = `%${query.search.trim()}%`;
+
       conditions.push(
-        like(movies.title, `%${query.search.trim()}%`),
+        or(
+          like(movies.title, searchTerm),
+          like(movies.description, searchTerm),
+          like(movies.genre, searchTerm),
+        ),
       );
     }
 
-    // Filter by genre
+    // Match an individual genre in comma-separated genre values
     if (query.genre?.trim()) {
-      conditions.push(eq(movies.genre, query.genre.trim()));
+      const normalizedGenre = query.genre
+        .trim()
+        .replace(/\s+/g, "");
+
+      if (normalizedGenre) {
+        conditions.push(
+          sql`CONCAT(',', REPLACE(COALESCE(${movies.genre}, ''), ' ', ''), ',') LIKE ${`%,${normalizedGenre},%`}`,
+        );
+      }
     }
 
     // Filter by release year
@@ -137,7 +204,6 @@ export class MoviesService {
           ? movies.releaseDate
           : movies.title;
 
-    // Default sorting: newest first
     const sortDirection = query.sortOrder ?? "desc";
 
     const orderBy =
@@ -162,7 +228,8 @@ export class MoviesService {
 
     const total = Number(totalResult?.total ?? 0);
 
-    return {
+
+    const response = {
       success: true,
       page,
       limit,
@@ -170,10 +237,59 @@ export class MoviesService {
       totalPages: Math.ceil(total / limit),
       movies: result,
     };
+
+    await this.redis.set(cacheKey, response, 60);
+
+    return response;
+
+  }
+
+  // Get all available movie genres
+  async getGenres() {
+
+    const cacheKey = "cinema:movies:genres";
+
+    const cached = await this.redis.get<any>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
+    const result = await this.database.db
+      .selectDistinct({
+        genre: movies.genre,
+      })
+      .from(movies)
+      .where(sql`${movies.genre} IS NOT NULL`);
+
+    const genres = [
+      ...new Set(
+        result
+          .flatMap((row) => row.genre?.split(",") ?? [])
+          .map((genre) => genre.trim())
+          .filter(Boolean),
+      ),
+    ].sort((a, b) => a.localeCompare(b));
+
+    const response = {
+      success: true,
+      count: genres.length,
+      genres,
+    };
+
+    await this.redis.set(cacheKey, response, 300);
+
+    return response;
   }
 
   // Get movie by ID
   async findOne(id: string) {
+    const cacheKey = `cinema:movies:detail:${id}`;
+
+    const cached = await this.redis.get<any>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
     const [movie] = await this.database.db
       .select()
       .from(movies)
@@ -184,10 +300,14 @@ export class MoviesService {
       throw new NotFoundException("Movie not found");
     }
 
-    return {
+    const response = {
       success: true,
       movie,
     };
+
+    await this.redis.set(cacheKey, response, 120);
+
+    return response;
   }
 
   // Update movie
@@ -245,6 +365,8 @@ export class MoviesService {
       })
       .where(eq(movies.id, id));
 
+    await this.invalidateMovieCaches();
+
     return {
       success: true,
       message: "Movie updated successfully",
@@ -271,6 +393,7 @@ export class MoviesService {
       .delete(movies)
       .where(eq(movies.id, id));
 
+    await this.invalidateMovieCaches();
     // Delete its Cloudinary preview asset, if one exists
     let previewCleanup:
       | "deleted"
@@ -310,7 +433,9 @@ export class MoviesService {
       movieId,
       userId,
     });
-
+    // Invalidate movie caches and admin dashboard caches.
+    // Invalidate trending movie cache.
+    await this.redis.delByPattern("cinema:movies:trending:*");
     return {
       success: true,
       message: "Movie view recorded successfully",
@@ -319,10 +444,19 @@ export class MoviesService {
 
   // Get trending movies from last 7 days
   async getTrending(limit = 10) {
+
     const safeLimit = Math.min(
       100,
       Math.max(1, Math.floor(Number(limit) || 10)),
     );
+
+    const cacheKey = `cinema:movies:trending:${safeLimit}`;
+
+    const cached = await this.redis.get<any>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
 
     const result = await this.database.db
       .select({
@@ -356,12 +490,16 @@ export class MoviesService {
       .orderBy(desc(count(movieViews.id)))
       .limit(safeLimit);
 
-    return {
+    const response = {
       success: true,
       period: "last_7_days",
       count: result.length,
       movies: result,
     };
+
+    await this.redis.set(cacheKey, response, 60);
+
+    return response;
   }
 
   // Get top-rated movies
@@ -371,6 +509,14 @@ export class MoviesService {
       Math.max(1, Math.floor(Number(limit) || 10)),
     );
 
+    const cacheKey = `cinema:movies:top-rated:${safeLimit}`;
+
+    const cached = await this.redis.get<any>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
+
     const result = await this.database.db
       .select()
       .from(movies)
@@ -378,15 +524,27 @@ export class MoviesService {
       .orderBy(desc(movies.rating))
       .limit(safeLimit);
 
-    return {
+    const response = {
       success: true,
       count: result.length,
       movies: result,
     };
+
+    await this.redis.set(cacheKey, response, 120);
+
+    return response;
   }
 
   // Get related movies by genre
   async getRelatedMovies(movieId: string) {
+
+    const cacheKey = `cinema:movies:related:${movieId}`;
+
+    const cached = await this.redis.get<any>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
     const [movie] = await this.database.db
       .select()
       .from(movies)
@@ -398,11 +556,15 @@ export class MoviesService {
     }
 
     if (!movie.genre) {
-      return {
+      const response = {
         success: true,
         count: 0,
         movies: [],
       };
+
+      await this.redis.set(cacheKey, response, 120);
+
+      return response;
     }
 
     const relatedMovies = await this.database.db
@@ -417,7 +579,7 @@ export class MoviesService {
       .orderBy(desc(movies.rating))
       .limit(10);
 
-    return {
+    const response = {
       success: true,
       count: relatedMovies.length,
       basedOn: {
@@ -427,5 +589,9 @@ export class MoviesService {
       },
       movies: relatedMovies,
     };
+
+    await this.redis.set(cacheKey, response, 120);
+
+    return response;
   }
 }

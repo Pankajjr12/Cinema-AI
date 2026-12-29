@@ -1,4 +1,5 @@
-﻿
+﻿import { sql } from "drizzle-orm";
+
 import {
   pgTable,
   varchar,
@@ -9,24 +10,35 @@ import {
   uniqueIndex,
   numeric,
   text,
+  check,
 } from "drizzle-orm/pg-core";
 
 // USERS
-export const users = pgTable("users", {
-  id: varchar("id", { length: 36 }).primaryKey(),
-  email: varchar("email", { length: 254 }).notNull().unique(),
-  passwordHash: varchar("password_hash", { length: 255 }).notNull(),
-  name: varchar("name", { length: 100 }).notNull(),
-  role: varchar("role", { length: 20 }).notNull().default("user"),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-});
+// USERS
+export const users = pgTable(
+  "users",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    email: varchar("email", { length: 254 }).notNull().unique(),
+    passwordHash: varchar("password_hash", { length: 255 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    role: varchar("role", { length: 20 }).notNull().default("user"),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    check(
+      "users_role_check",
+      sql`${table.role} IN ('user', 'admin')`,
+    ),
+  ],
+);
 
 // REFRESH TOKENS
 export const refreshTokens = pgTable(
@@ -50,28 +62,46 @@ export const refreshTokens = pgTable(
 );
 
 // MOVIES
-export const movies = pgTable("movies", {
-  id: varchar("id", { length: 36 }).primaryKey(),
-  title: varchar("title", { length: 255 }).notNull(),
-  description: varchar("description", { length: 2000 }),
-  releaseDate: timestamp("release_date", { withTimezone: true, mode: "date" }),
-  duration: integer("duration"),
-  genre: varchar("genre", { length: 100 }),
-  posterUrl: varchar("poster_url", { length: 500 }),
-  trailerUrl: varchar("trailer_url", { length: 500 }),
-  previewUrl: varchar("preview_url", { length: 500 }),
-  previewPublicId: varchar("preview_public_id", { length: 255 }),
-  previewProvider: varchar("preview_provider", { length: 20 }),
-  previewDuration: integer("preview_duration"),
-  rating: numeric("rating", { precision: 3, scale: 1, mode: "number" }),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-});
+// MOVIES
+export const movies = pgTable(
+  "movies",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: varchar("description", { length: 2000 }),
+    releaseDate: timestamp("release_date", { withTimezone: true, mode: "date" }),
+    duration: integer("duration"),
+    genre: varchar("genre", { length: 100 }),
+    posterUrl: varchar("poster_url", { length: 500 }),
+    trailerUrl: varchar("trailer_url", { length: 500 }),
+    previewUrl: varchar("preview_url", { length: 500 }),
+    previewPublicId: varchar("preview_public_id", { length: 255 }),
+    previewProvider: varchar("preview_provider", { length: 20 }),
+    previewDuration: integer("preview_duration"),
+    rating: numeric("rating", { precision: 3, scale: 1, mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    check(
+      "movies_duration_check",
+      sql`${table.duration} IS NULL OR ${table.duration} >= 1`,
+    ),
+    check(
+      "movies_rating_check",
+      sql`${table.rating} IS NULL OR ${table.rating} BETWEEN 0 AND 10`,
+    ),
+    check(
+      "movies_preview_duration_check",
+      sql`${table.previewDuration} IS NULL OR ${table.previewDuration} BETWEEN 1 AND 300`,
+    ),
+  ],
+);
 
 // MOVIE VIEWS
 export const movieViews = pgTable(
@@ -158,6 +188,18 @@ export const watchHistory = pgTable(
       table.userId,
       table.updatedAt,
     ),
+    check(
+      "watch_history_progress_nonnegative",
+      sql`${table.progress} >= 0`,
+    ),
+    check(
+      "watch_history_duration_nonnegative",
+      sql`${table.duration} >= 0`,
+    ),
+    check(
+      "watch_history_progress_within_duration",
+      sql`${table.duration} = 0 OR ${table.progress} <= ${table.duration}`,
+    ),
   ],
 );
 
@@ -189,6 +231,10 @@ export const reviews = pgTable(
     ),
     index("reviews_movie_id_idx").on(table.movieId),
     index("reviews_user_id_idx").on(table.userId),
+    check(
+      "reviews_rating_check",
+      sql`${table.rating} BETWEEN 1 AND 10`,
+    ),
   ],
 );
 

@@ -18,7 +18,11 @@ import {
   Film,
 } from "lucide-react";
 
+import { apiFetch } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+
 interface MovieVideoPlayerProps {
+  movieId: string;
   videoUrl?: string | null;
   previewUrl?: string | null;
   title: string;
@@ -28,12 +32,14 @@ interface MovieVideoPlayerProps {
 }
 
 interface YouTubePlayer {
+  getVideoUrl: () => string;
   playVideo: () => void;
   pauseVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  getIframe: () => HTMLIFrameElement;
   setVolume: (volume: number) => void;
   getVolume: () => number;
   mute: () => void;
@@ -57,7 +63,7 @@ interface YouTubePlayerOptions {
   events?: {
     onReady?: (event: YouTubeEvent) => void;
     onStateChange?: (event: YouTubeEvent) => void;
-    onError?: () => void;
+    onError?: (event: { data: number }) => void;
   };
 }
 
@@ -66,6 +72,14 @@ interface YouTubeAPI {
     element: HTMLElement,
     options: YouTubePlayerOptions
   ) => YouTubePlayer;
+}
+
+interface WatchHistoryResponse {
+  data: Array<{
+    movieId: string;
+    progress: number;
+    duration: number;
+  }>;
 }
 
 declare global {
@@ -114,6 +128,7 @@ function getYouTubeVideoId(value?: string | null): string | null {
 
     if (host === "youtu.be") {
       const id = url.pathname.split("/").filter(Boolean)[0];
+
       return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
     }
 
@@ -136,6 +151,7 @@ function getYouTubeVideoId(value?: string | null): string | null {
 }
 
 export default function MovieVideoPlayer({
+  movieId,
   videoUrl,
   previewUrl,
   title,
@@ -147,16 +163,26 @@ export default function MovieVideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const youtubeMountRef = useRef<HTMLDivElement>(null);
   const youtubePlayerRef = useRef<YouTubePlayer | null>(null);
+
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Watch-history refs
+  const resumeProgressRef = useRef(0);
+  const resumeAppliedRef = useRef(false);
+  const historyInitializedRef = useRef(false);
+  const historySaveInFlightRef = useRef(false);
+  const historyLoadingRef = useRef(false);
+
+  const [resumeProgress, setResumeProgress] = useState(0);
 
   const [mounted, setMounted] = useState(false);
   const [youtubeApiReady, setYoutubeApiReady] = useState(false);
+  const [youtubeReady, setYoutubeReady] = useState(false);
 
   const youtubeVideoId = getYouTubeVideoId(videoUrl);
   const isYouTube = Boolean(youtubeVideoId);
 
   const [playing, setPlaying] = useState(false);
-  const [youtubeStarted, setYoutubeStarted] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [hasEnded, setHasEnded] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -174,6 +200,166 @@ export default function MovieVideoPlayer({
     setMounted(true);
   }, []);
 
+  // Load saved watch progress for authenticated users.
+  useEffect(() => {
+    let active = true;
+
+    resumeProgressRef.current = 0;
+    resumeAppliedRef.current = false;
+    historyInitializedRef.current = false;
+    historyLoadingRef.current = true;
+
+    setResumeProgress(0);
+
+    if (!getAccessToken() || !movieId) {
+      historyLoadingRef.current = false;
+      return;
+    }
+
+    const loadWatchHistory = async () => {
+      try {
+        const response = await apiFetch<WatchHistoryResponse>(
+          "/watch-history?page=1&limit=100"
+        );
+
+        if (!active) return;
+
+        const savedMovie = response.data?.find(
+          (item) => item.movieId === movieId
+        );
+
+        if (savedMovie) {
+          historyInitializedRef.current = true;
+
+          if (
+            savedMovie.progress > 0 &&
+            savedMovie.duration > savedMovie.progress
+          ) {
+            resumeProgressRef.current = savedMovie.progress;
+            setResumeProgress(savedMovie.progress);
+          }
+        }
+      } catch (error) {
+        console.error("CINPLEX watch history loading failed:", error);
+      } finally {
+        if (active) {
+          historyLoadingRef.current = false;
+        }
+      }
+    };
+
+    void loadWatchHistory();
+
+    return () => {
+      active = false;
+      historyLoadingRef.current = false;
+    };
+  }, [movieId]);
+
+  // Save watch progress to the backend.
+  const saveWatchProgress = useCallback(async () => {
+    if (
+      !movieId ||
+      !getAccessToken() ||
+      historyLoadingRef.current ||
+      historySaveInFlightRef.current
+    ) {
+      return;
+    }
+    let current = 0;
+    let total = 0;
+
+    try {
+      if (isYouTube) {
+        const player = youtubePlayerRef.current;
+
+        if (!player) return;
+
+        current = player.getCurrentTime() || 0;
+        total = player.getDuration() || 0;
+      } else {
+        const video = videoRef.current;
+
+        if (!video) return;
+
+        current = video.currentTime || 0;
+        total = video.duration || 0;
+      }
+
+      if (!Number.isFinite(current) || !Number.isFinite(total) || total <= 0) {
+        return;
+      }
+
+      const durationSeconds = Math.floor(total);
+
+      const progressSeconds = Math.min(Math.floor(current), durationSeconds);
+
+      historySaveInFlightRef.current = true;
+
+      const payload = {
+        progress: progressSeconds,
+        duration: durationSeconds,
+      };
+
+      if (!historyInitializedRef.current) {
+        await apiFetch(`/watch-history/${movieId}`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+
+        historyInitializedRef.current = true;
+      } else {
+        await apiFetch(`/watch-history/${movieId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+      }
+    } catch (error) {
+      console.error("CINPLEX watch progress saving failed:", error);
+    } finally {
+      historySaveInFlightRef.current = false;
+    }
+  }, [movieId, isYouTube]);
+
+  // Resume playback at the saved position.
+  useEffect(() => {
+    if (resumeProgress <= 0 || resumeAppliedRef.current) {
+      return;
+    }
+
+    if (isYouTube) {
+      const player = youtubePlayerRef.current;
+
+      if (!youtubeReady || !player) return;
+
+      try {
+        const total = player.getDuration();
+
+        if (total > resumeProgress) {
+          player.seekTo(resumeProgress, true);
+          setCurrentTime(resumeProgress);
+          resumeAppliedRef.current = true;
+        }
+      } catch {
+        // YouTube may not be ready to seek yet.
+      }
+
+      return;
+    }
+
+    const video = videoRef.current;
+
+    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) {
+      return;
+    }
+
+    if (resumeProgress < video.duration) {
+      video.currentTime = resumeProgress;
+      setCurrentTime(resumeProgress);
+      resumeAppliedRef.current = true;
+    }
+  }, [resumeProgress, isYouTube, youtubeReady, videoDuration]);
+
   // Load the official YouTube IFrame API.
   useEffect(() => {
     if (!isYouTube) return;
@@ -183,7 +369,10 @@ export default function MovieVideoPlayer({
       return;
     }
 
+    const previousCallback = window.onYouTubeIframeAPIReady;
+
     window.onYouTubeIframeAPIReady = () => {
+      previousCallback?.();
       setYoutubeApiReady(true);
     };
 
@@ -193,13 +382,15 @@ export default function MovieVideoPlayer({
 
     if (!existingScript) {
       const script = document.createElement("script");
+
       script.src = "https://www.youtube.com/iframe_api";
       script.async = true;
+
       document.head.appendChild(script);
     }
 
     return () => {
-      window.onYouTubeIframeAPIReady = undefined;
+      window.onYouTubeIframeAPIReady = previousCallback;
     };
   }, [isYouTube]);
 
@@ -228,26 +419,52 @@ export default function MovieVideoPlayer({
     };
   }, [showControls]);
 
-  // Create the YouTube player after the user presses Play.
+  // Save progress every 15 seconds while playing.
   useEffect(() => {
+    if (!playing || !getAccessToken()) return;
+
+    const interval = window.setInterval(() => {
+      void saveWatchProgress();
+    }, 15000);
+
+    return () => window.clearInterval(interval);
+  }, [playing, saveWatchProgress]);
+
+  // Initialize YouTube immediately behind the preview.
+  useEffect(() => {
+    const container = youtubeMountRef.current;
+
     if (
       !isYouTube ||
       !youtubeVideoId ||
-      !youtubeStarted ||
       !youtubeApiReady ||
-      !youtubeMountRef.current ||
+      !container ||
       !window.YT?.Player ||
       youtubePlayerRef.current
     ) {
       return;
     }
 
-    const player = new window.YT.Player(youtubeMountRef.current, {
-      height: "100%",
-      width: "100%",
+    let active = true;
+    let createdPlayer: YouTubePlayer | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+
+    const mountElement = document.createElement("div");
+
+    mountElement.style.position = "absolute";
+    mountElement.style.inset = "0";
+    mountElement.style.width = "100%";
+    mountElement.style.height = "100%";
+
+    container.appendChild(mountElement);
+
+    const playerInstance = new window.YT.Player(mountElement, {
+      width: String(container.clientWidth || 640),
+      height: String(container.clientHeight || 360),
       videoId: youtubeVideoId,
+
       playerVars: {
-        autoplay: 1,
+        autoplay: 0,
         controls: 0,
         disablekb: 1,
         fs: 0,
@@ -257,72 +474,162 @@ export default function MovieVideoPlayer({
         enablejsapi: 1,
         origin: window.location.origin,
       },
+
       events: {
         onReady: (event) => {
-          youtubePlayerRef.current = event.target;
-          setVideoDuration(event.target.getDuration() || 0);
-          event.target.setVolume(Math.round(volume * 100));
-
-          if (muted) {
-            event.target.mute();
+          if (!active) {
+            event.target.destroy();
+            return;
           }
 
-          event.target.setPlaybackRate(playbackRate);
-          event.target.playVideo();
+          const readyPlayer = event.target;
+
+          createdPlayer = readyPlayer;
+          youtubePlayerRef.current = readyPlayer;
+
+          const iframe = readyPlayer.getIframe();
+
+          const resizeYouTubePlayer = () => {
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            if (!width || !height) return;
+
+            iframe.style.setProperty("position", "absolute", "important");
+            iframe.style.setProperty("top", "0", "important");
+            iframe.style.setProperty("left", "0", "important");
+            iframe.style.setProperty("width", `${width}px`, "important");
+            iframe.style.setProperty("height", `${height}px`, "important");
+            iframe.style.setProperty("min-width", `${width}px`, "important");
+            iframe.style.setProperty("min-height", `${height}px`, "important");
+            iframe.style.setProperty("max-width", "none", "important");
+            iframe.style.setProperty("max-height", "none", "important");
+            iframe.style.setProperty("border", "0", "important");
+            iframe.style.setProperty("display", "block", "important");
+          };
+
+          resizeYouTubePlayer();
+
+          resizeObserver = new ResizeObserver(() => {
+            resizeYouTubePlayer();
+          });
+
+          resizeObserver.observe(container);
+
+          setVideoDuration(readyPlayer.getDuration() || 0);
+
+          readyPlayer.setVolume(Math.round(volume * 100));
+
+          if (muted) {
+            readyPlayer.mute();
+          }
+
+          readyPlayer.setPlaybackRate(playbackRate);
+
+          setYoutubeReady(true);
         },
+
         onStateChange: (event) => {
+          if (!active) return;
+
+          // Playing
           if (event.data === 1) {
             setPlaying(true);
             setShowPreview(false);
             setHasEnded(false);
             setError(false);
+            setControlsVisible(true);
           }
 
+          // Paused
           if (event.data === 2) {
             setPlaying(false);
+            setControlsVisible(true);
+            void saveWatchProgress();
           }
 
+          // Ended
           if (event.data === 0) {
             setPlaying(false);
             setHasEnded(true);
             setShowPreview(true);
             setControlsVisible(true);
+            void saveWatchProgress();
           }
         },
-        onError: () => {
+
+        onError: (event) => {
+          if (!active) return;
+
+          console.error("CINPLEX YouTube error:", event.data);
+
           setError(true);
           setPlaying(false);
+          setShowPreview(true);
         },
       },
     });
 
-    youtubePlayerRef.current = player;
-
     return () => {
-      if (youtubePlayerRef.current) {
-        youtubePlayerRef.current.destroy();
+      active = false;
+
+      resizeObserver?.disconnect();
+
+      try {
+        (createdPlayer ?? playerInstance).destroy();
+      } catch (destroyError) {
+        console.warn("CINPLEX YouTube cleanup:", destroyError);
+      }
+
+      if (youtubePlayerRef.current === createdPlayer) {
         youtubePlayerRef.current = null;
       }
-    };
-    // Player is created once per selected YouTube video.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isYouTube, youtubeVideoId, youtubeStarted, youtubeApiReady]);
 
-  // Synchronize YouTube playback progress with CINPLEX controls.
+      if (mountElement.parentNode === container) {
+        container.removeChild(mountElement);
+      }
+
+      setYoutubeReady(false);
+    };
+  }, [
+    isYouTube,
+    youtubeVideoId,
+    youtubeApiReady,
+    saveWatchProgress,
+    volume,
+    muted,
+    playbackRate,
+  ]);
+
+  // Synchronize YouTube playback progress.
   useEffect(() => {
-    if (!isYouTube || !playing || !youtubePlayerRef.current) return;
+    if (!isYouTube || !playing || !youtubePlayerRef.current) {
+      return;
+    }
 
     const interval = window.setInterval(() => {
       const player = youtubePlayerRef.current;
-      if (!player) return;
 
-      setCurrentTime(player.getCurrentTime() || 0);
-      setVideoDuration(player.getDuration() || 0);
+      if (
+        !player ||
+        typeof player.getCurrentTime !== "function" ||
+        typeof player.getDuration !== "function"
+      ) {
+        return;
+      }
+
+      try {
+        setCurrentTime(player.getCurrentTime() || 0);
+        setVideoDuration(player.getDuration() || 0);
+      } catch {
+        // Ignore temporary player state errors.
+      }
     }, 500);
 
     return () => window.clearInterval(interval);
   }, [isYouTube, playing]);
 
+  // Fullscreen listener.
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(document.fullscreenElement === playerRef.current);
@@ -336,25 +643,38 @@ export default function MovieVideoPlayer({
     };
   }, []);
 
+  // Play video.
   const playVideo = async () => {
     if (isYouTube) {
-      if (youtubePlayerRef.current) {
-        if (hasEnded) {
-          youtubePlayerRef.current.seekTo(0, true);
-        }
+      const player = youtubePlayerRef.current;
 
-        youtubePlayerRef.current.playVideo();
+      if (!player || !youtubeReady) {
+        return;
       }
 
-      setYoutubeStarted(true);
-      setShowPreview(false);
-      setHasEnded(false);
-      setError(false);
-      setControlsVisible(true);
+      try {
+        if (hasEnded) {
+          player.seekTo(0, true);
+        }
+
+        player.playVideo();
+
+        setShowPreview(false);
+        setHasEnded(false);
+        setError(false);
+        setControlsVisible(true);
+
+        showControls();
+      } catch (playError) {
+        console.error("CINPLEX YouTube play error:", playError);
+        setError(true);
+      }
+
       return;
     }
 
     const video = videoRef.current;
+
     if (!video || !videoUrl) return;
 
     try {
@@ -373,30 +693,49 @@ export default function MovieVideoPlayer({
       setShowPreview(false);
       setHasEnded(false);
       setError(false);
+
       showControls();
-    } catch {
+    } catch (playError) {
+      console.error("CINPLEX video play error:", playError);
+
       setError(true);
       setShowPreview(true);
       setPlaying(false);
     }
   };
 
+  // Play/pause toggle.
   const togglePlay = () => {
     if (isYouTube) {
       const player = youtubePlayerRef.current;
-      if (!player) return;
 
-      if (player.getPlayerState() === 1) {
-        player.pauseVideo();
-      } else {
-        player.playVideo();
+      if (
+        !player ||
+        typeof player.getPlayerState !== "function" ||
+        typeof player.playVideo !== "function" ||
+        typeof player.pauseVideo !== "function"
+      ) {
+        return;
       }
 
-      showControls();
+      try {
+        if (player.getPlayerState() === 1) {
+          player.pauseVideo();
+        } else {
+          player.playVideo();
+        }
+
+        showControls();
+      } catch (playError) {
+        console.error("CINPLEX YouTube playback error:", playError);
+        setError(true);
+      }
+
       return;
     }
 
     const video = videoRef.current;
+
     if (!video) return;
 
     if (video.paused) {
@@ -408,23 +747,31 @@ export default function MovieVideoPlayer({
     showControls();
   };
 
+  // Rewind and forward.
   const skip = (seconds: number) => {
     if (isYouTube) {
       const player = youtubePlayerRef.current;
+
       if (!player) return;
 
-      const nextTime = Math.max(
-        0,
-        Math.min(player.getCurrentTime() + seconds, player.getDuration())
-      );
+      try {
+        const nextTime = Math.max(
+          0,
+          Math.min(player.getCurrentTime() + seconds, player.getDuration())
+        );
 
-      player.seekTo(nextTime, true);
-      setCurrentTime(nextTime);
-      showControls();
+        player.seekTo(nextTime, true);
+        setCurrentTime(nextTime);
+        showControls();
+      } catch {
+        setError(true);
+      }
+
       return;
     }
 
     const video = videoRef.current;
+
     if (!video) return;
 
     video.currentTime = Math.max(
@@ -436,15 +783,26 @@ export default function MovieVideoPlayer({
     showControls();
   };
 
+  // Progress seeking.
   const seek = (value: number) => {
     if (isYouTube) {
-      youtubePlayerRef.current?.seekTo(value, true);
-      setCurrentTime(value);
-      showControls();
+      const player = youtubePlayerRef.current;
+
+      if (!player) return;
+
+      try {
+        player.seekTo(value, true);
+        setCurrentTime(value);
+        showControls();
+      } catch {
+        setError(true);
+      }
+
       return;
     }
 
     const video = videoRef.current;
+
     if (!video) return;
 
     video.currentTime = value;
@@ -452,6 +810,7 @@ export default function MovieVideoPlayer({
     showControls();
   };
 
+  // Volume.
   const changeVolume = (value: number) => {
     const nextVolume = Math.max(0, Math.min(1, value));
 
@@ -460,14 +819,19 @@ export default function MovieVideoPlayer({
 
     if (isYouTube) {
       const player = youtubePlayerRef.current;
+
       if (!player) return;
 
-      player.setVolume(Math.round(nextVolume * 100));
+      try {
+        player.setVolume(Math.round(nextVolume * 100));
 
-      if (nextVolume === 0) {
-        player.mute();
-      } else {
-        player.unMute();
+        if (nextVolume === 0) {
+          player.mute();
+        } else {
+          player.unMute();
+        }
+      } catch {
+        setError(true);
       }
 
       return;
@@ -481,19 +845,26 @@ export default function MovieVideoPlayer({
     }
   };
 
+  // Mute/unmute.
   const toggleMute = () => {
     const nextMuted = !muted;
+
     setMuted(nextMuted);
 
     if (isYouTube) {
       const player = youtubePlayerRef.current;
+
       if (!player) return;
 
-      if (nextMuted) {
-        player.mute();
-      } else {
-        player.unMute();
-        player.setVolume(Math.round(volume * 100));
+      try {
+        if (nextMuted) {
+          player.mute();
+        } else {
+          player.unMute();
+          player.setVolume(Math.round(volume * 100));
+        }
+      } catch {
+        setError(true);
       }
 
       return;
@@ -506,6 +877,7 @@ export default function MovieVideoPlayer({
     }
   };
 
+  // Fullscreen.
   const toggleFullscreen = async () => {
     const player = playerRef.current;
     const video = videoRef.current;
@@ -540,6 +912,7 @@ export default function MovieVideoPlayer({
     }
   };
 
+  // Playback speed.
   const changeSpeed = (rate: number) => {
     setPlaybackRate(rate);
 
@@ -552,10 +925,12 @@ export default function MovieVideoPlayer({
     setSettingsOpen(false);
   };
 
+  // Subtitles for direct video.
   const toggleSubtitles = () => {
     if (isYouTube) return;
 
     const video = videoRef.current;
+
     if (!video) return;
 
     const tracks = video.textTracks;
@@ -568,6 +943,7 @@ export default function MovieVideoPlayer({
     setSubtitlesEnabled(nextEnabled);
   };
 
+  // Picture in picture.
   const togglePictureInPicture = async () => {
     if (isYouTube) return;
 
@@ -586,6 +962,7 @@ export default function MovieVideoPlayer({
     }
   };
 
+  // Keyboard controls.
   useEffect(() => {
     const handleKeyboard = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -650,10 +1027,10 @@ export default function MovieVideoPlayer({
         }
       }}
       onTouchStart={showControls}
-      className={`group relative isolate block w-full min-w-0 overflow-hidden bg-black text-white ${
+      className={`group relative isolate block w-full max-w-none min-w-0 overflow-hidden bg-black text-white ${
         isFullscreen
           ? "fixed inset-0 z-[9999] h-[100dvh] w-screen max-w-none rounded-none"
-          : "aspect-[4/3] min-h-[240px] rounded-xl border border-white/10 shadow-2xl sm:aspect-video sm:min-h-0 sm:rounded-2xl"
+          : "aspect-video w-full min-h-0 rounded-none border border-white/10 shadow-2xl sm:rounded-xl lg:rounded-2xl"
       }`}
     >
       {!mounted ? (
@@ -662,12 +1039,12 @@ export default function MovieVideoPlayer({
         </div>
       ) : (
         <>
-          {/* YOUTUBE PLAYER - CINPLEX CUSTOM CONTROLS */}
-          {isYouTube && youtubeStarted && (
+          {/* YOUTUBE PLAYER */}
+          {isYouTube && (
             <div className="absolute inset-0 z-10 h-full w-full overflow-hidden bg-black">
               <div
                 ref={youtubeMountRef}
-                className="absolute inset-0 h-full w-full [&>iframe]:h-full [&>iframe]:w-full"
+                className="absolute inset-0 h-full w-full overflow-hidden"
               />
             </div>
           )}
@@ -696,12 +1073,14 @@ export default function MovieVideoPlayer({
               onPause={() => {
                 setPlaying(false);
                 setControlsVisible(true);
+                void saveWatchProgress();
               }}
               onEnded={() => {
                 setPlaying(false);
                 setHasEnded(true);
                 setShowPreview(true);
                 setControlsVisible(true);
+                void saveWatchProgress();
               }}
               onError={() => {
                 setError(true);
@@ -750,9 +1129,10 @@ export default function MovieVideoPlayer({
 
               <button
                 type="button"
+                disabled={isYouTube && !youtubeReady}
                 onClick={() => void playVideo()}
                 aria-label={hasEnded ? "Replay video" : "Play video"}
-                className="relative z-20 flex h-16 w-16 items-center justify-center rounded-full border border-[#b64b70]/70 bg-[#b64b70]/20 text-white shadow-[0_0_40px_rgba(182,75,112,0.25)] backdrop-blur-md transition hover:scale-110 hover:bg-[#b64b70]/40 active:scale-95 sm:h-20 sm:w-20"
+                className="relative z-20 flex h-16 w-16 items-center justify-center rounded-full border border-[#b64b70]/70 bg-[#b64b70]/20 text-white shadow-[0_0_40px_rgba(182,75,112,0.25)] backdrop-blur-md transition hover:scale-110 hover:bg-[#b64b70]/40 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-20 sm:w-20"
               >
                 {hasEnded ? (
                   <RotateCcw size={30} />
@@ -764,6 +1144,8 @@ export default function MovieVideoPlayer({
               <span className="absolute bottom-5 z-20 text-[10px] font-semibold uppercase tracking-[0.3em] text-white/80 sm:bottom-8 sm:text-xs">
                 {hasEnded
                   ? "Replay"
+                  : isYouTube && !youtubeReady
+                  ? "Loading trailer..."
                   : isYouTube
                   ? "Watch Trailer"
                   : "Play Movie"}
@@ -771,7 +1153,7 @@ export default function MovieVideoPlayer({
             </div>
           )}
 
-          {/* CINPLEX TOP BAR - DIRECT VIDEO ONLY */}
+          {/* TOP BAR - DIRECT VIDEO ONLY */}
           {!isYouTube && videoUrl && (
             <div
               className={`absolute left-0 right-0 top-0 z-30 flex items-start justify-between bg-gradient-to-b from-black/90 via-black/40 to-transparent px-3 pb-12 pt-3 transition-opacity duration-300 sm:px-7 sm:pb-16 sm:pt-6 ${
@@ -829,7 +1211,7 @@ export default function MovieVideoPlayer({
             </div>
           )}
 
-          {/* CUSTOM CINPLEX CONTROLS - YOUTUBE AND DIRECT VIDEO */}
+          {/* CUSTOM CINPLEX CONTROLS */}
           {videoUrl && (
             <div
               className={`absolute bottom-0 left-0 right-0 z-30 bg-gradient-to-t from-black via-black/90 to-transparent px-3 pb-3 pt-12 transition-opacity duration-300 sm:px-7 sm:pb-6 sm:pt-20 ${
@@ -842,6 +1224,7 @@ export default function MovieVideoPlayer({
                 <span>
                   {formatTime(currentTime)} / {formatTime(displayDuration)}
                 </span>
+
                 <CinplexLogo />
               </div>
 

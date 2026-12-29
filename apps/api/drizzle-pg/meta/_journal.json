@@ -8,6 +8,13 @@
       "when": 1797866023125,
       "tag": "0000_clever_talkback",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798512562318,
+      "tag": "0001_slimy_big_bertha",
+      "breakpoints": true
     }
   ]
 }

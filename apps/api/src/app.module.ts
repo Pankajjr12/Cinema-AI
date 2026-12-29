@@ -1,8 +1,10 @@
-﻿import { Module } from "@nestjs/common";
+﻿
+import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 
+import { RedisModule } from "./redis/redis.module.js";
 import { AppController } from "./app.controller.js";
 import { AppService } from "./app.service.js";
 import { AuthModule } from "./auth/auth.module.js";
@@ -48,6 +50,15 @@ function validateEnvironment(config: Record<string, any>) {
     throw new Error("Access and refresh token secrets must be different");
   }
 
+  const refreshTokenTtl = String(config.AUTH_REFRESH_TOKEN_TTL || "7d");
+  const ttlMatch = /^([1-9]\d*)([smhd])$/.exec(refreshTokenTtl);
+
+  if (!ttlMatch || !Number.isSafeInteger(Number(ttlMatch[1]))) {
+    throw new Error(
+      "AUTH_REFRESH_TOKEN_TTL must be a positive duration, e.g. 15m, 12h, or 7d",
+    );
+  }
+
   const nodeEnv = config.NODE_ENV || "development";
 
   if (!["development", "production", "test"].includes(nodeEnv)) {
@@ -82,9 +93,12 @@ function validateEnvironment(config: Record<string, any>) {
 
     const requiredProductionVariables = [
       "MAIL_HOST",
+      "MAIL_PORT",
+      "MAIL_SECURE",
       "MAIL_USER",
       "MAIL_PASSWORD",
       "MAIL_FROM",
+      "FRONTEND_URL",
       "CLOUDINARY_CLOUD_NAME",
       "CLOUDINARY_API_KEY",
       "CLOUDINARY_API_SECRET",
@@ -99,6 +113,42 @@ function validateEnvironment(config: Record<string, any>) {
           `Missing required production environment variable: ${variable}`,
         );
       }
+    }
+
+    const mailPort = Number(config.MAIL_PORT);
+    const mailSecure = String(config.MAIL_SECURE).toLowerCase();
+
+    if (
+      !Number.isInteger(mailPort) ||
+      mailPort < 1 ||
+      mailPort > 65535
+    ) {
+      throw new Error("MAIL_PORT must be a valid port number");
+    }
+
+    if (!["true", "false"].includes(mailSecure)) {
+      throw new Error("MAIL_SECURE must be true or false");
+    }
+
+    if (
+      (mailPort === 465 && mailSecure !== "true") ||
+      (mailPort === 587 && mailSecure !== "false")
+    ) {
+      throw new Error(
+        "MAIL_SECURE must be true for port 465 and false for port 587",
+      );
+    }
+
+    let frontendUrl: URL;
+
+    try {
+      frontendUrl = new URL(config.FRONTEND_URL);
+    } catch {
+      throw new Error("FRONTEND_URL must be a valid URL");
+    }
+
+    if (frontendUrl.protocol !== "https:") {
+      throw new Error("FRONTEND_URL must use HTTPS in production");
     }
   }
 
@@ -117,6 +167,8 @@ function validateEnvironment(config: Record<string, any>) {
       envFilePath: ".env",
       validate: validateEnvironment,
     }),
+
+    RedisModule,
 
     ThrottlerModule.forRoot([
       {
@@ -137,7 +189,9 @@ function validateEnvironment(config: Record<string, any>) {
     AdminActivityLogsModule,
     TrailersModule,
   ],
+
   controllers: [AppController],
+
   providers: [
     AppService,
     {
@@ -146,4 +200,4 @@ function validateEnvironment(config: Record<string, any>) {
     },
   ],
 })
-export class AppModule {}
+export class AppModule { }

@@ -1,4 +1,5 @@
-﻿import {
+﻿
+import {
   Controller,
   Delete,
   Get,
@@ -10,11 +11,15 @@
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 
 import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { RolesGuard } from "../auth/roles.guard.js";
+import { Roles } from "../auth/decorators/roles.decorator.js";
+
 import { FavoritesService } from "./favorites.service.js";
 
 @ApiTags("Favorites")
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles("user")
 @Controller("favorites")
 export class FavoritesController {
   constructor(
@@ -23,20 +28,20 @@ export class FavoritesController {
 
   @Post(":movieId")
   addFavorite(
-    @Req() req: any,
+    @Req() req: { user: { userId: string } },
     @Param("movieId") movieId: string,
   ) {
     return this.favoriteService.addFavorite(req.user.userId, movieId);
   }
 
   @Get()
-  getFavorites(@Req() req: any) {
+  getFavorites(@Req() req: { user: { userId: string } }) {
     return this.favoriteService.getFavorites(req.user.userId);
   }
 
   @Get("check/:movieId")
   checkFavorite(
-    @Req() req: any,
+    @Req() req: { user: { userId: string } },
     @Param("movieId") movieId: string,
   ) {
     return this.favoriteService.checkFavorite(
@@ -46,13 +51,13 @@ export class FavoritesController {
   }
 
   @Get("count")
-  getFavoritesCount(@Req() req: any) {
+  getFavoritesCount(@Req() req: { user: { userId: string } }) {
     return this.favoriteService.getFavoritesCount(req.user.userId);
   }
 
   @Delete(":movieId")
   removeFavorite(
-    @Req() req: any,
+    @Req() req: { user: { userId: string } },
     @Param("movieId") movieId: string,
   ) {
     return this.favoriteService.removeFavorite(req.user.userId, movieId);

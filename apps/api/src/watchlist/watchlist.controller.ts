@@ -9,7 +9,11 @@ import {
     UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+
 import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { RolesGuard } from "../auth/roles.guard.js";
+import { Roles } from "../auth/decorators/roles.decorator.js";
+
 import { WatchlistService } from "./watchlist.service.js";
 
 interface AuthenticatedRequest {
@@ -20,12 +24,13 @@ interface AuthenticatedRequest {
 
 @ApiTags("Watchlist")
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles("user")
 @Controller("watchlist")
 export class WatchlistController {
     constructor(
         private readonly watchlistService: WatchlistService,
-    ) {}
+    ) { }
 
     @Post(":movieId")
     add(

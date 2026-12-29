@@ -32,7 +32,7 @@ interface AuthenticatedRequest {
 export class WatchHistoryController {
     constructor(
         private readonly watchHistoryService: WatchHistoryService,
-    ) {}
+    ) { }
 
     @Post(":movieId")
     addToHistory(
@@ -93,8 +93,8 @@ export class WatchHistoryController {
         return this.watchHistoryService.updateProgress(
             req.user.userId,
             movieId,
-            dto.progress ?? 0,
-            dto.duration ?? 0,
+            dto.progress,
+            dto.duration,
         );
     }
 

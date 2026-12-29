@@ -9,9 +9,11 @@ import {
   Sparkles,
   Clapperboard,
   ChevronRight,
+  Play,
 } from "lucide-react";
+
 import MovieVideoPlayer from "@/components/movies/MovieVideoPlayer";
-import { getMovieById, type Movie } from "@/lib/movies";
+import { getMovieById, getRelatedMovies, type Movie } from "@/lib/movies";
 import MovieActions from "@/components/movies/MovieActions";
 import MovieReviews from "@/components/movies/MovieReviews";
 
@@ -89,7 +91,127 @@ function MovieHeader() {
   );
 }
 
-function MovieInformation({ movie }: { movie: Movie }) {
+function RelatedMovies({ movies }: { movies: Movie[] }) {
+  if (!movies.length) return null;
+
+  return (
+    <section className="bg-[#050914] px-5 pb-16 sm:px-8 md:px-12">
+      <div className="mx-auto max-w-[1500px]">
+        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <div className="mb-3 flex items-center gap-3">
+              <Sparkles size={17} className="text-[#d78ba4]" />
+              <p className="text-[10px] font-bold uppercase tracking-[3px] text-[#d78ba4]">
+                More to Discover
+              </p>
+            </div>
+
+            <h2 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+              Related Movies<span className="text-[#a94765]">.</span>
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-400">
+              Discover more movies you might enjoy.
+            </p>
+          </div>
+
+          <Link
+            href="/movies"
+            className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#d78ba4] transition hover:text-white"
+          >
+            Explore All Movies
+            <ChevronRight size={16} />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+          {movies.slice(0, 6).map((movie) => {
+            const date = movie.releaseDate ? new Date(movie.releaseDate) : null;
+
+            const year =
+              date && !Number.isNaN(date.getTime()) ? date.getFullYear() : null;
+
+            return (
+              <Link
+                key={movie.id}
+                href={`/movies/${movie.id}`}
+                className="group min-w-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0b1423] transition duration-500 hover:-translate-y-2 hover:border-[#a94765]/60 hover:shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+              >
+                <div className="relative aspect-[2/3] overflow-hidden bg-[#111c2d]">
+                  {movie.posterUrl ? (
+                    <img
+                      src={movie.posterUrl}
+                      alt={`${movie.title} poster`}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-700 group-hover:scale-110"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center">
+                      <Film size={42} className="text-gray-600" />
+                    </div>
+                  )}
+
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#050914] via-transparent to-black/10 opacity-90" />
+
+                  <div className="absolute inset-0 flex items-center justify-center opacity-0 transition duration-300 group-hover:opacity-100">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/30 bg-[#8b3452]/90 shadow-xl backdrop-blur-md">
+                      <Play size={19} fill="white" />
+                    </div>
+                  </div>
+
+                  {movie.rating != null && (
+                    <div className="absolute right-3 top-3 flex items-center gap-1 rounded-lg border border-white/15 bg-black/65 px-2 py-1.5 text-xs font-bold text-white backdrop-blur-md">
+                      <Star
+                        size={12}
+                        className="fill-yellow-400 text-yellow-400"
+                      />
+                      {Number(movie.rating).toFixed(1)}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 sm:p-4">
+                  <h3 className="line-clamp-2 min-h-10 text-sm font-bold leading-5 text-white transition group-hover:text-[#d78ba4] sm:text-base">
+                    {movie.title}
+                  </h3>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
+                    {year && <span>{year}</span>}
+
+                    {year && movie.duration != null && (
+                      <span className="text-gray-600">·</span>
+                    )}
+
+                    {movie.duration != null && (
+                      <span>{movie.duration} min</span>
+                    )}
+                  </div>
+
+                  {movie.genre && (
+                    <p className="mt-3 truncate text-[10px] font-semibold uppercase tracking-wider text-[#d78ba4]">
+                      {movie.genre
+                        .split(",")
+                        .map((genre) => genre.trim())
+                        .join(" · ")}
+                    </p>
+                  )}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MovieInformation({
+  movie,
+  relatedMovies,
+}: {
+  movie: Movie;
+  relatedMovies: Movie[];
+}) {
   const genres = (movie.genre ?? "")
     .split(",")
     .map((item) => item.trim())
@@ -134,9 +256,7 @@ function MovieInformation({ movie }: { movie: Movie }) {
 
         <MovieHeader />
 
-        {/* MAIN CINEMATIC LAYOUT */}
         <div className="relative z-10 mx-auto flex min-h-screen max-w-[1700px] flex-col items-center gap-10 px-5 pb-16 pt-28 sm:px-8 lg:flex-row lg:items-center lg:gap-16 lg:px-12 lg:pt-28 xl:gap-20">
-          {/* MOVIE POSTER */}
           <div className="w-full max-w-[270px] shrink-0 sm:max-w-[310px] md:max-w-[340px] lg:max-w-[350px] xl:max-w-[390px]">
             {movie.posterUrl ? (
               <div className="group relative">
@@ -167,7 +287,6 @@ function MovieInformation({ movie }: { movie: Movie }) {
             </p>
           </div>
 
-          {/* MOVIE INFORMATION */}
           <div className="min-w-0 w-full max-w-none flex-1">
             <div className="mb-5 flex items-center gap-3">
               <Sparkles size={17} className="text-[#d78ba4]" />
@@ -181,7 +300,6 @@ function MovieInformation({ movie }: { movie: Movie }) {
               <span className="text-[#a94765]">.</span>
             </h1>
 
-            {/* MOVIE METADATA */}
             <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-gray-200">
               {releaseYear && (
                 <span className="flex items-center gap-2">
@@ -210,7 +328,6 @@ function MovieInformation({ movie }: { movie: Movie }) {
 
             <div className="my-7 h-px max-w-3xl bg-gradient-to-r from-[#a94765]/50 via-white/15 to-transparent" />
 
-            {/* GENRES */}
             {genres.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {genres.map((item) => (
@@ -224,7 +341,6 @@ function MovieInformation({ movie }: { movie: Movie }) {
               </div>
             )}
 
-            {/* DESCRIPTION */}
             <div className="mt-8 max-w-4xl">
               <div className="mb-3 flex items-center gap-3">
                 <span className="h-6 w-1 rounded-full bg-[#a94765]" />
@@ -239,7 +355,6 @@ function MovieInformation({ movie }: { movie: Movie }) {
               </p>
             </div>
 
-            {/* RELEASE DATE */}
             <div className="mt-6">
               <p className="text-[9px] font-bold uppercase tracking-[3px] text-gray-400">
                 Release Date
@@ -250,7 +365,6 @@ function MovieInformation({ movie }: { movie: Movie }) {
               </p>
             </div>
 
-            {/* ACTIONS */}
             <div className="mt-6 flex flex-wrap items-center gap-3 sm:gap-4">
               <Link
                 href="/movies"
@@ -265,9 +379,8 @@ function MovieInformation({ movie }: { movie: Movie }) {
           </div>
         </div>
 
-        {/* FULL-WIDTH CINPLEX VIDEO PLAYER */}
-        <section className="relative z-20 mx-auto w-full max-w-[1700px] px-3 pb-16 sm:px-8 md:px-12">
-          <div className="mx-auto w-full min-w-0 max-w-6xl">
+        <section className="relative z-20 w-full px-0 pb-16 sm:px-4 lg:px-8">
+          <div className="mx-auto w-full min-w-0 max-w-none">
             <div className="mb-5 flex items-center gap-3">
               <span className="h-7 w-1 rounded-full bg-[#a94765]" />
 
@@ -284,6 +397,7 @@ function MovieInformation({ movie }: { movie: Movie }) {
 
             <div className="relative w-full min-w-0 overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl sm:rounded-2xl">
               <MovieVideoPlayer
+                movieId={movie.id}
                 videoUrl={movie.trailerUrl}
                 previewUrl={movie.previewUrl}
                 title={movie.title}
@@ -298,6 +412,9 @@ function MovieInformation({ movie }: { movie: Movie }) {
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#050914] to-transparent" />
       </section>
 
+      {/* RELATED MOVIES */}
+      <RelatedMovies movies={relatedMovies} />
+
       {/* MOVIE REVIEWS */}
       <section className="bg-[#050914] px-5 pb-16 sm:px-8 md:px-12">
         <div className="mx-auto max-w-[1200px]">
@@ -305,7 +422,6 @@ function MovieInformation({ movie }: { movie: Movie }) {
         </div>
       </section>
 
-      {/* FOOTER */}
       <footer className="relative z-10 border-t border-white/[0.08] bg-[#030711]">
         <div className="mx-auto flex max-w-[1700px] flex-col items-center justify-between gap-5 px-6 py-8 md:flex-row md:px-12">
           <Link href="/" className="text-2xl font-black tracking-[-1px]">
@@ -349,7 +465,15 @@ async function MoviePageContent({ params }: MovieDetailsPageProps) {
       return <MovieUnavailable message="This movie could not be found." />;
     }
 
-    return <MovieInformation movie={response.movie} />;
+    const relatedResponse = await getRelatedMovies(id).catch(() => null);
+
+    const relatedMovies = (relatedResponse?.movies ?? []).filter(
+      (relatedMovie) => relatedMovie.id !== response.movie.id
+    );
+
+    return (
+      <MovieInformation movie={response.movie} relatedMovies={relatedMovies} />
+    );
   } catch (error) {
     return (
       <MovieUnavailable

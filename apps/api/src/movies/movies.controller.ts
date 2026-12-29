@@ -1,4 +1,4 @@
-
+﻿
 import {
   Body,
   Controller,
@@ -122,6 +122,12 @@ export class MoviesController {
     return this.moviesService.getTopRated();
   }
 
+  // Get all available movie genres - Public
+  @Get("genres")
+  getGenres() {
+    return this.moviesService.getGenres();
+  }
+
   // Get related movies - Public
   @Get(":id/related")
   getRelatedMovies(
@@ -174,6 +180,7 @@ export class MoviesController {
 
     return result;
   }
+
 
   // Delete movie - Admin only
   @Delete(":id")
