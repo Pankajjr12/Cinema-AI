@@ -1,7 +1,8 @@
-import { Test, TestingModule } from "@nestjs/testing";
+﻿import { Test, TestingModule } from "@nestjs/testing";
 import { MoviesController } from "./movies.controller.js";
 import { MoviesService } from "./movies.service.js";
 import { AdminActivityLogsService } from "../admin-activity-logs/admin-activity-logs.service.js";
+import { YouTubeTrailersService } from "./youtube-trailers.service.js";
 
 describe("MoviesController", () => {
   let controller: MoviesController;
@@ -22,6 +23,10 @@ describe("MoviesController", () => {
     createLog: vi.fn(),
   };
 
+  const mockYouTubeTrailersService = {
+    searchTrailers: vi.fn(),
+  };
+
   beforeEach(async () => {
     vi.clearAllMocks();
 
@@ -32,6 +37,10 @@ describe("MoviesController", () => {
         {
           provide: AdminActivityLogsService,
           useValue: mockActivityLogsService,
+        },
+        {
+          provide: YouTubeTrailersService,
+          useValue: mockYouTubeTrailersService,
         },
       ],
     }).compile();

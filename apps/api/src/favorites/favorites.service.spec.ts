@@ -1,6 +1,7 @@
-import { Test, TestingModule } from "@nestjs/testing";
+﻿import { Test, TestingModule } from "@nestjs/testing";
 import { FavoritesService } from "./favorites.service.js";
 import { DatabaseService } from "../database/database.service.js";
+import { RedisService } from "../redis/redis.service.js";
 
 describe("FavoritesService", () => {
   let service: FavoritesService;
@@ -10,6 +11,7 @@ describe("FavoritesService", () => {
       providers: [
         FavoritesService,
         { provide: DatabaseService, useValue: { db: {} } },
+        { provide: RedisService, useValue: {} },
       ],
     }).compile();
 

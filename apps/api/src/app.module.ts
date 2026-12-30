@@ -92,12 +92,8 @@ function validateEnvironment(config: Record<string, any>) {
     }
 
     const requiredProductionVariables = [
-      "MAIL_HOST",
-      "MAIL_PORT",
-      "MAIL_SECURE",
-      "MAIL_USER",
-      "MAIL_PASSWORD",
-      "MAIL_FROM",
+      "SL_API_KEY",
+      "SL_FROM",
       "FRONTEND_URL",
       "CLOUDINARY_CLOUD_NAME",
       "CLOUDINARY_API_KEY",
@@ -113,30 +109,6 @@ function validateEnvironment(config: Record<string, any>) {
           `Missing required production environment variable: ${variable}`,
         );
       }
-    }
-
-    const mailPort = Number(config.MAIL_PORT);
-    const mailSecure = String(config.MAIL_SECURE).toLowerCase();
-
-    if (
-      !Number.isInteger(mailPort) ||
-      mailPort < 1 ||
-      mailPort > 65535
-    ) {
-      throw new Error("MAIL_PORT must be a valid port number");
-    }
-
-    if (!["true", "false"].includes(mailSecure)) {
-      throw new Error("MAIL_SECURE must be true or false");
-    }
-
-    if (
-      (mailPort === 465 && mailSecure !== "true") ||
-      (mailPort === 587 && mailSecure !== "false")
-    ) {
-      throw new Error(
-        "MAIL_SECURE must be true for port 465 and false for port 587",
-      );
     }
 
     let frontendUrl: URL;
@@ -201,3 +173,4 @@ function validateEnvironment(config: Record<string, any>) {
   ],
 })
 export class AppModule { }
+

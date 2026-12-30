@@ -1,4 +1,4 @@
-import {
+﻿import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -14,7 +14,7 @@ import {
   createHash,
 } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { createTransport, type Transporter } from "nodemailer";
+
 import { DatabaseService } from "../database/database.service.js";
 import {
   users,
@@ -29,22 +29,42 @@ import { RegisterDto } from "./dto/register.dto.js";
 
 @Injectable()
 export class AuthService {
-  private readonly mailer: Transporter;
-
   constructor(
     private readonly database: DatabaseService,
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
-  ) {
-    this.mailer = createTransport({
-      host: this.config.getOrThrow<string>("MAIL_HOST"),
-      port: Number(this.config.getOrThrow<string>("MAIL_PORT")),
-      secure: this.config.getOrThrow<string>("MAIL_SECURE") === "true",
-      auth: {
-        user: this.config.getOrThrow<string>("MAIL_USER"),
-        pass: this.config.getOrThrow<string>("MAIL_PASSWORD"),
+  ) {}
+
+  // Send transactional email through Sendliberty HTTPS API.
+  private async sendEmail(message: {
+    from: string;
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+  }): Promise<void> {
+    const apiKey = this.config.getOrThrow<string>("SL_API_KEY");
+
+    const response = await fetch("https://sendliberty.com/api/send", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
       },
+      body: JSON.stringify(message),
+      signal: AbortSignal.timeout(15000),
     });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+
+      console.error(
+        `SENDLIBERTY API ERROR (${response.status}):`,
+        errorBody.slice(0, 1000),
+      );
+
+      throw new Error(`Sendliberty email request failed: ${response.status}`);
+    }
   }
 
   // Escape HTML content.
@@ -62,7 +82,7 @@ export class AuthService {
     });
   }
 
-  // Send verification email using Gmail SMTP.
+  // Send verification email through Sendliberty.
   private async sendVerificationEmail(
     userId: string,
     email: string,
@@ -95,8 +115,8 @@ export class AuthService {
     const safeName = this.escapeHtml(name);
 
     try {
-      await this.mailer.sendMail({
-        from: this.config.getOrThrow<string>("MAIL_FROM"),
+      await this.sendEmail({
+        from: this.config.getOrThrow<string>("SL_FROM"),
         to: email,
         subject: "Verify your Cinema AI email address",
         html: `
@@ -108,7 +128,7 @@ export class AuthService {
         text: `Welcome to Cinema AI, ${name}! Verify your email: ${verificationUrl}. This link expires in 24 hours.`,
       });
     } catch (error) {
-      console.error("GMAIL SMTP VERIFICATION ERROR:", error);
+      console.error("SENDLIBERTY VERIFICATION ERROR:", error);
 
       await this.database.db
         .update(emailVerificationTokens)
@@ -553,8 +573,8 @@ export class AuthService {
     const safeName = this.escapeHtml(user.name);
 
     try {
-      await this.mailer.sendMail({
-        from: this.config.getOrThrow<string>("MAIL_FROM"),
+      await this.sendEmail({
+        from: this.config.getOrThrow<string>("SL_FROM"),
         to: user.email,
         subject: "Cinema AI - Reset Your Password",
         html: `
@@ -574,7 +594,7 @@ export class AuthService {
         text: `Hello ${user.name}, reset your Cinema AI password using this link: ${resetUrl}. This link expires in 15 minutes.`,
       });
     } catch (error) {
-      console.error("GMAIL SMTP PASSWORD RESET ERROR:", error);
+      console.error("SENDLIBERTY PASSWORD RESET ERROR:", error);
 
       await this.database.db
         .update(passwordResetTokens)
@@ -663,3 +683,5 @@ export class AuthService {
     };
   }
 }
+
+
