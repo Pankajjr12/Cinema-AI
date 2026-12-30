@@ -1,4 +1,4 @@
-﻿import {
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -44,12 +44,15 @@ export class AuthService {
     text: string;
   }): Promise<void> {
     const apiKey = this.config.getOrThrow<string>("SL_API_KEY");
+    const frontendUrl = this.config.getOrThrow<string>("FRONTEND_URL");
+    const origin = new URL(frontendUrl).origin;
 
     const response = await fetch("https://sendliberty.com/api/send", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        Origin: origin,
       },
       body: JSON.stringify(message),
       signal: AbortSignal.timeout(15000),
