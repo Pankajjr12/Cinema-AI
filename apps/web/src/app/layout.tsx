@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Toaster from "@/components/ui/Toaster";
+import SmoothScroll from "@/components/layout/SmoothScroll";
 import "./globals.css";
 import { SavedMoviesProvider } from "@/context/SavedMoviesContext";
 
@@ -30,8 +31,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-scroll-behavior="smooth" className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body className="flex min-h-screen flex-col antialiased">
+        <SmoothScroll />
         <SavedMoviesProvider>
           {children}
           <Toaster />
@@ -40,4 +42,3 @@ export default function RootLayout({
     </html>
   );
 }
-

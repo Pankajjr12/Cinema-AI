@@ -23,8 +23,9 @@
 }
 
 html {
-  scroll-behavior: smooth;
   background: var(--background);
+  scroll-behavior: auto;
+  overscroll-behavior-y: none;
 }
 
 body {
@@ -235,12 +236,42 @@ body {
   filter: blur(80px);
   pointer-events: none;
 }
-/* Hide scrollbars while preserving scrolling */
-* {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+/* CINPLEX — Premium scrolling */
+html,
+body {
+  width: 100%;
+  min-height: 100%;
 }
 
-*::-webkit-scrollbar {
-  display: none;
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(127, 41, 69, 0.65) transparent;
+}
+
+body {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+
+/* Smooth interactive transitions */
+a,
+button,
+.movie-card,
+.cinplex-card {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
