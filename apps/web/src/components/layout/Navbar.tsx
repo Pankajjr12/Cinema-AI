@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -46,7 +46,8 @@ export default function Navbar({
   const pathname = usePathname();
   const router = useRouter();
 
-  const isRegularUser = userName.trim().split(/\s+/)[0] || "My Account";
+  const isRegularUser = authenticated && userRole === "user";
+  const displayName = userName.trim().split(/\s+/)[0] || "My Account";
 
   useEffect(() => {
     setMounted(true);
@@ -121,6 +122,9 @@ export default function Navbar({
 
   async function handleLogout(): Promise<void> {
     setMenuOpen(false);
+    setAuthenticated(false);
+    setUserRole(null);
+    setUserName("");
 
     try {
       await logout();
@@ -235,7 +239,7 @@ export default function Navbar({
                 className="hidden items-center gap-2.5 rounded-xl border border-rose-300/20 bg-rose-400/[0.08] px-3.5 py-2 text-sm font-semibold text-white transition hover:border-rose-300/40 hover:bg-rose-400/[0.15] sm:flex"
               >
                 <UserRound size={19} className="text-rose-300" />
-                <span className="max-w-[120px] truncate">{isRegularUser}</span>
+                <span className="max-w-[120px] truncate">{displayName}</span>
               </Link>
             )}
 
@@ -394,7 +398,7 @@ export default function Navbar({
 
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold text-slate-900">
-                    {isRegularUser}
+                    {displayName}
                   </span>
 
                   <span className="mt-1 block text-xs text-slate-500">
@@ -523,7 +527,7 @@ export default function Navbar({
           {/* Menu footer */}
           <div className="relative border-t border-slate-200/80 px-6 py-5">
             <p className="text-center text-[10px] font-medium tracking-wide text-slate-400">
-              MADE FOR MOVIE LOVERS · CINPLEX
+              MADE FOR MOVIE LOVERS Â· CINPLEX
             </p>
           </div>
         </aside>
@@ -531,3 +535,5 @@ export default function Navbar({
     </>
   );
 }
+
+
